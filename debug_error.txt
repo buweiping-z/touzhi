@@ -1,1 +1,0 @@
-browserOpen: spawnSync opencli ENOENT | stderr: none | code: ENOENT
