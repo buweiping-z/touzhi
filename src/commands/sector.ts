@@ -4,7 +4,7 @@ import chalk from 'chalk';
 import { EastMoneyProvider } from '../providers/eastmoney.js';
 import { SectorAnalyzer } from '../core/sector-analyzer.js';
 import { MemoryCache, TTL } from '../utils/cache.js';
-import { formatSectorTable, formatScreenTable, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
+import { formatSectorTable, formatScreenTable, spinnerStart, spinnerDone, spinnerFail, colorChange, colorAmount } from '../utils/format.js';
 import type { SectorSort } from '../models/types.js';
 
 export function registerSectorCommand(program: Command): void {
@@ -28,10 +28,10 @@ export function registerSectorCommand(program: Command): void {
           const target = sectors.find(s => s.name.includes(options.detail));
           if (!target) {
             console.log(chalk.red(`未找到板块: ${options.detail}`));
-            process.exit(1);
+            process.exit(0);
           }
           const detail = await analyzer.getSectorDetail(target.code);
-          spinnerDone(`「${detail.sector.name}」板块 — 涨跌幅: ${detail.sector.changePercent > 0 ? chalk.red(`+${detail.sector.changePercent}%`) : chalk.green(`${detail.sector.changePercent}%`)}  主力净流入: ${detail.sector.mainNetInflow > 0 ? chalk.red(`+${detail.sector.mainNetInflow}亿`) : chalk.green(`${detail.sector.mainNetInflow}亿`)}`);
+          spinnerDone(`「${detail.sector.name}」板块 — 涨跌幅: ${colorChange(detail.sector.changePercent)}  主力净流入: ${colorAmount(detail.sector.mainNetInflow)}`);
 
           // 成分股表格
           const quotes = detail.stocks.map(s => ({
