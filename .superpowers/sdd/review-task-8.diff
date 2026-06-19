@@ -1,0 +1,581 @@
+# Review: d62e4f7..HEAD
+
+## Commits
+c578164 feat: README + 项目收尾
+
+## Files changed
+ .superpowers/sdd/progress.md        |   1 +
+ .superpowers/sdd/review-task-7.diff | 266 ++++++++++++++++++++++++++++++++++++
+ .superpowers/sdd/task-7-report.md   |  20 +++
+ .superpowers/sdd/task-8-brief.md    | 124 +++++++++++++++++
+ README.md                           | 100 ++++++++++++++
+ package.json                        |   2 +-
+ 6 files changed, 512 insertions(+), 1 deletion(-)
+
+## Diff
+diff --git a/.superpowers/sdd/progress.md b/.superpowers/sdd/progress.md
+index 894f6f5..324a498 100644
+--- a/.superpowers/sdd/progress.md
++++ b/.superpowers/sdd/progress.md
+@@ -1,6 +1,7 @@
+ Task 1: complete (commits 4b825dc..9e5bcf7, review clean)
+ Task 2: complete (9e5bcf7..78bd553, review clean, Minor: unused import ETFHolding, shell injection via execSync, hardcoded sh/ path, constant fund-flow URL)
+ Task 3: complete (78bd553..d7aa33e, review clean, Minor: dash() conflates zero with no-data, price.toFixed() bypasses dash guard)
+ Task 4: complete (d7aa33e..d394425, 1 fix round, review clean)
+ Task 5: complete (d394425..1750e94, 1 fix round, review clean)
+ Task 6: complete (1750e94..4fae63d, review clean)
++Task 7: complete (4fae63d..d62e4f7, review clean, known: execSync blocking, Sina stubs)
+diff --git a/.superpowers/sdd/review-task-7.diff b/.superpowers/sdd/review-task-7.diff
+new file mode 100644
+index 0000000..3f1811d
+--- /dev/null
++++ b/.superpowers/sdd/review-task-7.diff
+@@ -0,0 +1,266 @@
++# Review: 4fae63d..HEAD
++
++## Commits
++d62e4f7 feat: 新浪备选 Provider + 自动降级逻辑
++
++## Files changed
++ .superpowers/sdd/progress.md        |   1 +
++ .superpowers/sdd/review-task-6.diff | 429 ++++++++++++++++++++++++++++++++++++
++ .superpowers/sdd/task-6-report.md   |  39 ++++
++ .superpowers/sdd/task-7-brief.md    | 178 +++++++++++++++
++ src/commands/info.ts                |   4 +-
++ src/commands/screen.ts              |   4 +-
++ src/commands/sector.ts              |   4 +-
++ src/providers/fallback.ts           |  63 ++++++
++ src/providers/sina.ts               |  55 +++++
++ 9 files changed, 774 insertions(+), 3 deletions(-)
++
++## Diff
++diff --git a/src/commands/info.ts b/src/commands/info.ts
++index f275f02..d4e61a5 100644
++--- a/src/commands/info.ts
+++++ b/src/commands/info.ts
++@@ -1,29 +1,31 @@
++ // src/commands/info.ts
++ import { Command } from 'commander';
++ import chalk from 'chalk';
++ import { EastMoneyProvider } from '../providers/eastmoney.js';
+++import { SinaProvider } from '../providers/sina.js';
+++import { FallbackProvider } from '../providers/fallback.js';
++ import { formatETFInfo, formatStockInfo, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
++ 
++ const ETF_PREFIXES = ['51', '56', '58', '15', '16', '11', '18'];
++ 
++ function isETFCode(code: string): boolean {
++   return ETF_PREFIXES.some(p => code.startsWith(p)) && code.length === 6;
++ }
++ 
++ export function registerInfoCommand(program: Command): void {
++   program
++     .command('info')
++     .description('查看 ETF 或个股的详细信息')
++     .argument('<code>', '6 位代码（ETF 如 512480，个股如 000001）')
++     .action(async (code: string) => {
++-      const provider = new EastMoneyProvider();
+++      const provider = new FallbackProvider(new EastMoneyProvider(), new SinaProvider());
++ 
++       if (!/^\d{6}$/.test(code)) {
++         console.log(chalk.red('请输入 6 位数字代码'));
++         process.exit(1);
++       }
++ 
++       try {
++         if (isETFCode(code)) {
++           spinnerStart(`正在获取 ETF ${code} 详情`);
++           const info = await provider.getETFInfo(code);
++diff --git a/src/commands/screen.ts b/src/commands/screen.ts
++index 1e48494..b76791f 100644
++--- a/src/commands/screen.ts
+++++ b/src/commands/screen.ts
++@@ -1,14 +1,16 @@
++ // src/commands/screen.ts
++ import { Command } from 'commander';
++ import chalk from 'chalk';
++ import { EastMoneyProvider } from '../providers/eastmoney.js';
+++import { SinaProvider } from '../providers/sina.js';
+++import { FallbackProvider } from '../providers/fallback.js';
++ import { Screener } from '../core/screener.js';
++ import { MemoryCache } from '../utils/cache.js';
++ import { formatScreenTable, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
++ import type { ScreenCriteria } from '../models/types.js';
++ 
++ export function registerScreenCommand(program: Command): void {
++   program
++     .command('screen')
++     .description('按条件筛选 A 股 ETF/股票')
++     .option('--pe-max <n>', '市盈率上限', parseFloat)
++@@ -17,21 +19,21 @@ export function registerScreenCommand(program: Command): void {
++     .option('--change-min <n>', '涨跌幅下限(%)', parseFloat)
++     .option('--change-max <n>', '涨跌幅上限(%)', parseFloat)
++     .option('--volume-ratio-min <n>', '量比下限', parseFloat)
++     .option('--market <type>', '市场: sh/sz/zxb/cyb/kcb')
++     .option('--sector <name>', '限定行业板块名称')
++     .option('--etf-only', '只显示 ETF', false)
++     .option('--stock-only', '只显示个股', false)
++     .option('--top <n>', '返回前 N 条结果', parseInt)
++     .option('--sort <field>', '排序: changePercent/pe/pb/roe/volume/fundFlow', 'changePercent')
++     .action(async (options) => {
++-      const provider = new EastMoneyProvider();
+++      const provider = new FallbackProvider(new EastMoneyProvider(), new SinaProvider());
++       const cache = new MemoryCache();
++       const screener = new Screener(provider, cache);
++ 
++       const criteria: ScreenCriteria = {
++         peMax: options.peMax,
++         pbMax: options.pbMax,
++         roeMin: options.roeMin,
++         changeMin: options.changeMin,
++         changeMax: options.changeMax,
++         volumeRatioMin: options.volumeRatioMin,
++diff --git a/src/commands/sector.ts b/src/commands/sector.ts
++index 998740f..67b3ac3 100644
++--- a/src/commands/sector.ts
+++++ b/src/commands/sector.ts
++@@ -1,29 +1,31 @@
++ // src/commands/sector.ts
++ import { Command } from 'commander';
++ import chalk from 'chalk';
++ import { EastMoneyProvider } from '../providers/eastmoney.js';
+++import { SinaProvider } from '../providers/sina.js';
+++import { FallbackProvider } from '../providers/fallback.js';
++ import { SectorAnalyzer } from '../core/sector-analyzer.js';
++ import { MemoryCache, TTL } from '../utils/cache.js';
++ import { formatSectorTable, formatScreenTable, spinnerStart, spinnerDone, spinnerFail, colorChange, colorAmount } from '../utils/format.js';
++ import type { SectorSort } from '../models/types.js';
++ 
++ export function registerSectorCommand(program: Command): void {
++   program
++     .command('sector')
++     .description('查看 A 股行业板块行情排行')
++     .option('--sort <type>', '排序方式: changePercent(涨幅) / fundFlow(资金流向)', 'changePercent')
++     .option('--top <n>', '只显示前 N 个板块', parseInt)
++     .option('--detail <name>', '展开指定板块的成分股详情')
++     .option('--etf-only', '只看有对应 ETF 的板块', false)
++     .action(async (options) => {
++-      const provider = new EastMoneyProvider();
+++      const provider = new FallbackProvider(new EastMoneyProvider(), new SinaProvider());
++       const cache = new MemoryCache();
++       const analyzer = new SectorAnalyzer(provider, cache);
++ 
++       try {
++         // 展开板块详情模式
++         if (options.detail) {
++           spinnerStart(`正在获取「${options.detail}」板块成分股`);
++           const sectors = await analyzer.getSectors('changePercent');
++           const target = sectors.find(s => s.name.includes(options.detail));
++           if (!target) {
++diff --git a/src/providers/fallback.ts b/src/providers/fallback.ts
++new file mode 100644
++index 0000000..90f8f77
++--- /dev/null
+++++ b/src/providers/fallback.ts
++@@ -0,0 +1,63 @@
+++// src/providers/fallback.ts
+++import chalk from 'chalk';
+++import type { MarketDataProvider } from './interface.js';
+++import type { Sector, SectorDetail, StockBrief, Quote, FundFlow, ETFInfo, StockInfo } from '../models/types.js';
+++
+++/**
+++ * 带自动降级的 Provider 包装器。
+++ * 所有方法先尝试主 Provider，失败后自动切换到备选 Provider。
+++ */
+++export class FallbackProvider implements MarketDataProvider {
+++  readonly name: string;
+++
+++  constructor(
+++    private primary: MarketDataProvider,
+++    private backup: MarketDataProvider,
+++  ) {
+++    this.name = `${primary.name}+${backup.name}`;
+++  }
+++
+++  private async tryFallback<T>(methodName: string, primaryFn: () => Promise<T>, fallbackFn: () => Promise<T>): Promise<T> {
+++    try {
+++      return await primaryFn();
+++    } catch (primaryErr: any) {
+++      console.error(chalk.yellow(`⚠ ${this.primary.name} ${methodName} 失败: ${primaryErr.message}`));
+++      console.error(chalk.gray(`  自动切换至 ${this.backup.name}...`));
+++      try {
+++        const result = await fallbackFn();
+++        console.error(chalk.green(`  ${this.backup.name} 返回数据`));
+++        return result;
+++      } catch (backupErr: any) {
+++        throw new Error(`所有数据源均失败 (${this.primary.name}: ${primaryErr.message}, ${this.backup.name}: ${backupErr.message})`);
+++      }
+++    }
+++  }
+++
+++  async getSectors(): Promise<Sector[]> {
+++    return this.tryFallback('getSectors', () => this.primary.getSectors(), () => this.backup.getSectors());
+++  }
+++
+++  async getSectorDetail(code: string): Promise<SectorDetail> {
+++    return this.tryFallback('getSectorDetail', () => this.primary.getSectorDetail(code), () => this.backup.getSectorDetail(code));
+++  }
+++
+++  async getStocks(sectorCode: string): Promise<StockBrief[]> {
+++    return this.tryFallback('getStocks', () => this.primary.getStocks(sectorCode), () => this.backup.getStocks(sectorCode));
+++  }
+++
+++  async getQuotes(codes: string[]): Promise<Quote[]> {
+++    return this.tryFallback('getQuotes', () => this.primary.getQuotes(codes), () => this.backup.getQuotes(codes));
+++  }
+++
+++  async getFundFlow(codes: string[], type: 'sector' | 'stock'): Promise<FundFlow[]> {
+++    return this.tryFallback('getFundFlow', () => this.primary.getFundFlow(codes, type), () => this.backup.getFundFlow(codes, type));
+++  }
+++
+++  async getETFInfo(code: string): Promise<ETFInfo> {
+++    return this.tryFallback('getETFInfo', () => this.primary.getETFInfo(code), () => this.backup.getETFInfo(code));
+++  }
+++
+++  async getStockInfo(code: string): Promise<StockInfo> {
+++    return this.tryFallback('getStockInfo', () => this.primary.getStockInfo(code), () => this.backup.getStockInfo(code));
+++  }
+++}
++diff --git a/src/providers/sina.ts b/src/providers/sina.ts
++new file mode 100644
++index 0000000..3c57a1f
++--- /dev/null
+++++ b/src/providers/sina.ts
++@@ -0,0 +1,55 @@
+++// src/providers/sina.ts
+++import { execSync } from 'child_process';
+++import type { MarketDataProvider } from './interface.js';
+++import type { Sector, SectorDetail, StockBrief, Quote, FundFlow, ETFInfo, StockInfo } from '../models/types.js';
+++
+++function opencliFetch(url: string, prompt: string): string {
+++  const cmd = `opencli extract --url "${url}" --prompt "${prompt}" --format json`;
+++  return execSync(cmd, { encoding: 'utf-8', timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
+++}
+++
+++function safeJson<T>(raw: string, fallback: T): T {
+++  try { return JSON.parse(raw) as T; } catch { return fallback; }
+++}
+++
+++export class SinaProvider implements MarketDataProvider {
+++  readonly name = 'sina';
+++
+++  async getSectors(): Promise<Sector[]> {
+++    const url = 'https://finance.sina.com.cn/stock/sl/';
+++    const raw = opencliFetch(url, 'Extract the industry sector performance table. For each sector: sector code, name, change%, main net inflow, lead stock, lead stock change%, related ETF. Return JSON array.');
+++    return safeJson<Sector[]>(raw, []);
+++  }
+++
+++  async getSectorDetail(sectorCode: string): Promise<SectorDetail> {
+++    return { sector: { code: sectorCode, name: sectorCode, changePercent: 0, mainNetInflow: 0, leadStock: '--', leadStockChange: 0, relatedETF: '--' }, stocks: [] };
+++  }
+++
+++  async getStocks(_sectorCode: string): Promise<StockBrief[]> {
+++    return [];
+++  }
+++
+++  async getQuotes(codes: string[]): Promise<Quote[]> {
+++    const codeStr = codes.join(',');
+++    const url = `https://hq.sinajs.cn/list=${codeStr}`;
+++    const raw = opencliFetch(url, `Extract real-time quote data for stocks: ${codeStr}. Return as JSON array with fields: code, name, price, changePercent, changeAmount, volume, amount, volumeRatio, turnover, pe, pb, roe, marketCap, market, sector, isETF.`);
+++    return safeJson<Quote[]>(raw, []);
+++  }
+++
+++  async getFundFlow(_codes: string[], _type: 'sector' | 'stock'): Promise<FundFlow[]> {
+++    return [];
+++  }
+++
+++  async getETFInfo(code: string): Promise<ETFInfo> {
+++    return { code, name: '--', price: 0, changePercent: 0, nav: 0, discount: 0, size: 0, holdings: [] };
+++  }
+++
+++  async getStockInfo(code: string): Promise<StockInfo> {
+++    return {
+++      code, name: '--',
+++      quote: { code, name: '--', price: 0, changePercent: 0, changeAmount: 0, volume: 0, amount: 0, volumeRatio: 0, turnover: 0, pe: 0, pb: 0, roe: 0, marketCap: 0, market: 'sh', sector: '--', isETF: false },
+++      fundFlow: { code, name: '--', date: '', mainNetInflow: 0, superLargeNetInflow: 0, largeNetInflow: 0, middleNetInflow: 0, smallNetInflow: 0 },
+++      totalShares: 0, circulatingShares: 0, eps: 0, bvps: 0,
+++    };
+++  }
+++}
+diff --git a/.superpowers/sdd/task-7-report.md b/.superpowers/sdd/task-7-report.md
+new file mode 100644
+index 0000000..d49e0d6
+--- /dev/null
++++ b/.superpowers/sdd/task-7-report.md
+@@ -0,0 +1,20 @@
++# Task 7 Report: 新浪财经备选 Provider + 自动降级
++
++## Status: Completed
++
++## Changes Made
++
++1. **Created `src/providers/sina.ts`** -- SinaProvider class implementing `MarketDataProvider` interface. Uses `opencli extract` to scrape data from Sina Finance (sector pages via `finance.sina.com.cn/stock/sl/`, quotes via `hq.sinajs.cn`). Stub implementations for `getSectorDetail`, `getStocks`, `getFundFlow`, `getETFInfo`, `getStockInfo`.
++
++2. **Created `src/providers/fallback.ts`** -- FallbackProvider wrapper class that implements `MarketDataProvider`. Takes a `primary` and `backup` provider, delegates all methods through a `tryFallback` helper that logs fallback events (yellow warning on primary failure, green confirmation on backup success, throws aggregated error if both fail).
++
++3. **Modified 3 command files** to use `FallbackProvider` instead of direct `EastMoneyProvider`:
++   - `src/commands/sector.ts` -- added imports for `SinaProvider` and `FallbackProvider`, changed `new EastMoneyProvider()` to `new FallbackProvider(new EastMoneyProvider(), new SinaProvider())`
++   - `src/commands/screen.ts` -- same pattern
++   - `src/commands/info.ts` -- same pattern
++
++## Validation
++
++- `npx tsc --noEmit` passes with zero errors
++- Git log: commit `d62e4f7` on `master`
++- Files changed: 9 (5 created, 4 modified), 774 insertions, 3 deletions
+diff --git a/.superpowers/sdd/task-8-brief.md b/.superpowers/sdd/task-8-brief.md
+new file mode 100644
+index 0000000..316ab91
+--- /dev/null
++++ b/.superpowers/sdd/task-8-brief.md
+@@ -0,0 +1,124 @@
++### Task 8: README + 收尾
++
++**Files:**
++- Create: `D:\touzhi\README.md`
++- Modify: `D:\touzhi\package.json` (添加 description 细节)
++
++- [ ] **Step 1: 写 README.md**
++
++```markdown
++# touzhi — A股 ETF/股票筛选工具
++
++命令行下的 A 股投资辅助工具，支持行业板块分析和多条件标的筛选。
++
++## 环境要求
++
++- Node.js 18+
++- OpenCLI（用于网页数据抓取）
++
++## 安装
++
++```bash
++cd touzhi
++npm install
++```
++
++## 使用
++
++```bash
++# 开发模式运行
++npm run dev -- <command>
++
++# 或使用 tsx
++npx tsx src/index.ts <command>
++```
++
++### 行业板块分析
++
++```bash
++# 全市场行业板块排行（按涨跌幅）
++npx tsx src/index.ts sector
++
++# 按资金流向排序
++npx tsx src/index.ts sector --sort fund-flow
++
++# 只看前 10 个板块
++npx tsx src/index.ts sector --top 10
++
++# 只看有 ETF 的板块
++npx tsx src/index.ts sector --etf-only
++
++# 展开某个板块的成分股
++npx tsx src/index.ts sector --detail 半导体
++```
++
++### 条件筛选
++
++```bash
++# 筛选低估值 ETF
++npx tsx src/index.ts screen --pe-max 30 --pb-max 1.5 --etf-only
++
++# 筛选强势中小板股票
++npx tsx src/index.ts screen --change-min 3 --volume-ratio-min 1.5 --market zxb
++
++# 在特定板块内筛选
++npx tsx src/index.ts screen --pe-max 25 --roe-min 15 --sector 半导体 --top 20
++```
++
++### 标的详情
++
++```bash
++# ETF 详情
++npx tsx src/index.ts info 512480
++
++# 个股详情
++npx tsx src/index.ts info 000001
++```
++
++## 筛选参数说明
++
++| 参数 | 含义 | 适用范围 |
++|---|---|---|
++| `--pe-max` | 市盈率上限 | 股票/ETF |
++| `--pb-max` | 市净率上限 | 股票/ETF |
++| `--roe-min` | ROE 下限(%) | 股票 |
++| `--change-min` | 涨跌幅下限(%) | 通用 |
++| `--change-max` | 涨跌幅上限(%) | 通用 |
++| `--volume-ratio-min` | 量比下限 | 通用 |
++| `--market` | sh/sz/zxb/cyb/kcb | 股票 |
++| `--sector` | 限定行业板块 | 通用 |
++| `--etf-only` | 只看 ETF | 通用 |
++| `--stock-only` | 只看个股 | 通用 |
++| `--top` | 返回前 N 条 | 通用 |
++| `--sort` | 排序字段 | 通用 |
++
++## 架构
++
++```
++CLI 命令 (commands/*.ts)
++  → 核心逻辑 (core/*.ts)
++    → Provider (providers/*.ts)
++      → 缓存 (cache.ts)
++        → OpenCLI 浏览器抓取
++```
++
++数据源：东方财富（主力）+ 新浪财经（备选自动降级）。
++
++## License
++
++MIT
++```
++
++- [ ] **Step 2: 验证完整编译**
++
++```bash
++cd D:\touzhi && npx tsc --noEmit
++```
++
++Expected: 无类型错误，所有文件通过
++
++- [ ] **Step 3: 最终提交**
++
++```bash
++cd D:\touzhi && git add -A && git commit -m "feat: README + 项目收尾"
++```
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..53e6dc5
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,100 @@
++# touzhi — A股 ETF/股票筛选工具
++
++命令行下的 A 股投资辅助工具，支持行业板块分析和多条件标的筛选。
++
++## 环境要求
++
++- Node.js 18+
++- OpenCLI（用于网页数据抓取）
++
++## 安装
++
++```bash
++cd touzhi
++npm install
++```
++
++## 使用
++
++```bash
++# 开发模式运行
++npm run dev -- <command>
++
++# 或使用 tsx
++npx tsx src/index.ts <command>
++```
++
++### 行业板块分析
++
++```bash
++# 全市场行业板块排行（按涨跌幅）
++npx tsx src/index.ts sector
++
++# 按资金流向排序
++npx tsx src/index.ts sector --sort fund-flow
++
++# 只看前 10 个板块
++npx tsx src/index.ts sector --top 10
++
++# 只看有 ETF 的板块
++npx tsx src/index.ts sector --etf-only
++
++# 展开某个板块的成分股
++npx tsx src/index.ts sector --detail 半导体
++```
++
++### 条件筛选
++
++```bash
++# 筛选低估值 ETF
++npx tsx src/index.ts screen --pe-max 30 --pb-max 1.5 --etf-only
++
++# 筛选强势中小板股票
++npx tsx src/index.ts screen --change-min 3 --volume-ratio-min 1.5 --market zxb
++
++# 在特定板块内筛选
++npx tsx src/index.ts screen --pe-max 25 --roe-min 15 --sector 半导体 --top 20
++```
++
++### 标的详情
++
++```bash
++# ETF 详情
++npx tsx src/index.ts info 512480
++
++# 个股详情
++npx tsx src/index.ts info 000001
++```
++
++## 筛选参数说明
++
++| 参数 | 含义 | 适用范围 |
++|---|---|---|
++| `--pe-max` | 市盈率上限 | 股票/ETF |
++| `--pb-max` | 市净率上限 | 股票/ETF |
++| `--roe-min` | ROE 下限(%) | 股票 |
++| `--change-min` | 涨跌幅下限(%) | 通用 |
++| `--change-max` | 涨跌幅上限(%) | 通用 |
++| `--volume-ratio-min` | 量比下限 | 通用 |
++| `--market` | sh/sz/zxb/cyb/kcb | 股票 |
++| `--sector` | 限定行业板块 | 通用 |
++| `--etf-only` | 只看 ETF | 通用 |
++| `--stock-only` | 只看个股 | 通用 |
++| `--top` | 返回前 N 条 | 通用 |
++| `--sort` | 排序字段 | 通用 |
++
++## 架构
++
++```
++CLI 命令 (commands/*.ts)
++  → 核心逻辑 (core/*.ts)
++    → Provider (providers/*.ts)
++      → 缓存 (cache.ts)
++        → OpenCLI 浏览器抓取
++```
++
++数据源：东方财富（主力）+ 新浪财经（备选自动降级）。
++
++## License
++
++MIT
+diff --git a/package.json b/package.json
+index 0485b0d..d844c7b 100644
+--- a/package.json
++++ b/package.json
+@@ -1,14 +1,14 @@
+ {
+   "name": "touzhi",
+   "version": "0.1.0",
+-  "description": "A股 ETF/股票筛选命令行工具",
++  "description": "A股 ETF/股票筛选命令行工具 — 行业板块分析、多条件标的筛选、实时行情查询，数据源覆盖东方财富与新浪财经",
+   "type": "module",
+   "bin": {
+     "touzhi": "./dist/index.js"
+   },
+   "scripts": {
+     "dev": "tsx src/index.ts",
+     "build": "tsc",
+     "start": "node dist/index.js"
+   },
+   "dependencies": {

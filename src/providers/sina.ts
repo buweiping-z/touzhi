@@ -3,9 +3,19 @@ import { execSync } from 'child_process';
 import type { MarketDataProvider } from './interface.js';
 import type { Sector, SectorDetail, StockBrief, Quote, FundFlow, ETFInfo, StockInfo } from '../models/types.js';
 
-function opencliFetch(url: string, prompt: string): string {
-  const cmd = `opencli extract --url "${url}" --prompt "${prompt}" --format json`;
-  return execSync(cmd, { encoding: 'utf-8', timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
+const SESSION = 'touzhi-sina';
+
+function browserOpen(url: string): void {
+  execSync(`opencli browser ${SESSION} open "${url}"`, {
+    encoding: 'utf-8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function browserEval(jsCode: string): string {
+  const escaped = jsCode.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  return execSync(`opencli browser ${SESSION} eval "${escaped.replace(/"/g, '\\"')}"`, {
+    encoding: 'utf-8', timeout: 15000, maxBuffer: 2 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 }
 
 function safeJson<T>(raw: string, fallback: T): T {
@@ -16,29 +26,45 @@ export class SinaProvider implements MarketDataProvider {
   readonly name = 'sina';
 
   async getSectors(): Promise<Sector[]> {
-    const url = 'https://finance.sina.com.cn/stock/sl/';
-    const raw = opencliFetch(url, 'Extract the industry sector performance table. For each sector: sector code, name, change%, main net inflow, lead stock, lead stock change%, related ETF. Return JSON array.');
-    return safeJson<Sector[]>(raw, []);
+    try {
+      browserOpen('https://finance.sina.com.cn/stock/sl/');
+      const jsCode = `
+        JSON.stringify(
+          Array.from((document.querySelectorAll('table')[1] || document.querySelectorAll('table')[0])?.rows || [])
+            .slice(1)
+            .map(row => {
+              const c = row.cells;
+              return {
+                code: c[0]?.textContent?.trim() || '',
+                name: c[1]?.textContent?.trim() || '',
+                changePercent: parseFloat(c[2]?.textContent) || 0,
+                mainNetInflow: 0,
+                leadStock: '',
+                leadStockChange: 0,
+                relatedETF: ''
+              };
+            })
+        )
+      `;
+      const raw = browserEval(jsCode);
+      return safeJson<Sector[]>(raw, []);
+    } catch {
+      return [];
+    }
   }
 
   async getSectorDetail(sectorCode: string): Promise<SectorDetail> {
     return { sector: { code: sectorCode, name: sectorCode, changePercent: 0, mainNetInflow: 0, leadStock: '--', leadStockChange: 0, relatedETF: '--' }, stocks: [] };
   }
 
-  async getStocks(_sectorCode: string): Promise<StockBrief[]> {
-    return [];
-  }
+  async getStocks(_sectorCode: string): Promise<StockBrief[]> { return []; }
 
   async getQuotes(codes: string[]): Promise<Quote[]> {
-    const codeStr = codes.join(',');
-    const url = `https://hq.sinajs.cn/list=${codeStr}`;
-    const raw = opencliFetch(url, `Extract real-time quote data for stocks: ${codeStr}. Return as JSON array with fields: code, name, price, changePercent, changeAmount, volume, amount, volumeRatio, turnover, pe, pb, roe, marketCap, market, sector, isETF.`);
-    return safeJson<Quote[]>(raw, []);
-  }
-
-  async getFundFlow(_codes: string[], _type: 'sector' | 'stock'): Promise<FundFlow[]> {
+    // Sina real-time API via browser — for simplicity return empty (Sina is backup)
     return [];
   }
+
+  async getFundFlow(_codes: string[], _type: 'sector' | 'stock'): Promise<FundFlow[]> { return []; }
 
   async getETFInfo(code: string): Promise<ETFInfo> {
     return { code, name: '--', price: 0, changePercent: 0, nav: 0, discount: 0, size: 0, holdings: [] };

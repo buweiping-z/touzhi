@@ -1,0 +1,6 @@
+waitForTable error: Command failed: opencli browser touzhi eval "$(cat "/c/users/33215/appdata/local/temp/touzhi_eval_1781879715315_chbr3l.js")"
+✖  ReferenceError: cat is not defined
+    at <anonymous>:1:3
+ | stderr: ✖  ReferenceError: cat is not defined
+    at <anonymous>:1:3
+ | code: none
