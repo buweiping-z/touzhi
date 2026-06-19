@@ -43,8 +43,18 @@ export function registerScreenCommand(program: Command): void {
         sort: options.sort,
       };
 
-      // 校验：至少有一个筛选条件
-      const hasFilter = Object.values(criteria).some(v => v !== undefined && v !== false);
+      // 校验：至少有一个筛选条件（排除 sort 和 top，它们不是筛选条件）
+      const hasFilter =
+        criteria.peMax !== undefined ||
+        criteria.pbMax !== undefined ||
+        criteria.roeMin !== undefined ||
+        criteria.changeMin !== undefined ||
+        criteria.changeMax !== undefined ||
+        criteria.volumeRatioMin !== undefined ||
+        criteria.market !== undefined ||
+        criteria.sector !== undefined ||
+        criteria.etfOnly === true ||
+        criteria.stockOnly === true;
       if (!hasFilter) {
         console.log(chalk.yellow('请至少指定一个筛选条件。使用 touzhi screen --help 查看所有选项。'));
         process.exit(0);

@@ -50,10 +50,19 @@ export class Screener {
 
     // 排序
     if (criteria.sort) {
+      const getSortValue = (q: Quote, key: string): number => {
+        switch (key) {
+          case 'pe': return q.pe;
+          case 'pb': return q.pb;
+          case 'roe': return q.roe;
+          case 'volume': return q.volume;
+          default: return q.changePercent;
+        }
+      };
       const sortKey = criteria.sort;
       result.sort((a, b) => {
-        const va = (a as any)[sortKey] || 0;
-        const vb = (b as any)[sortKey] || 0;
+        const va = getSortValue(a, sortKey) || 0;
+        const vb = getSortValue(b, sortKey) || 0;
         return vb - va;
       });
     } else {
