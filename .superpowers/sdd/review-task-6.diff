@@ -1,0 +1,429 @@
+# Review: 1750e94..HEAD
+
+## Commits
+4fae63d feat: touzhi info 命令
+
+## Files changed
+ .superpowers/sdd/progress.md           |   1 +
+ .superpowers/sdd/review-task-5-r2.diff | 250 +++++++++++++++++++++++++++++++++
+ .superpowers/sdd/task-6-brief.md       |  94 +++++++++++++
+ src/commands/info.ts                   |  44 ++++++
+ 4 files changed, 389 insertions(+)
+
+## Diff
+diff --git a/.superpowers/sdd/progress.md b/.superpowers/sdd/progress.md
+index d5188b9..9896684 100644
+--- a/.superpowers/sdd/progress.md
++++ b/.superpowers/sdd/progress.md
+@@ -1,4 +1,5 @@
+ Task 1: complete (commits 4b825dc..9e5bcf7, review clean)
+ Task 2: complete (9e5bcf7..78bd553, review clean, Minor: unused import ETFHolding, shell injection via execSync, hardcoded sh/ path, constant fund-flow URL)
+ Task 3: complete (78bd553..d7aa33e, review clean, Minor: dash() conflates zero with no-data, price.toFixed() bypasses dash guard)
+ Task 4: complete (d7aa33e..d394425, 1 fix round, review clean)
++Task 5: complete (d394425..1750e94, 1 fix round, review clean)
+diff --git a/.superpowers/sdd/review-task-5-r2.diff b/.superpowers/sdd/review-task-5-r2.diff
+new file mode 100644
+index 0000000..d284083
+--- /dev/null
++++ b/.superpowers/sdd/review-task-5-r2.diff
+@@ -0,0 +1,250 @@
++# Review: d394425..HEAD
++
++## Commits
++1750e94 fix: hasFilter excludes sort/top, explicit sort key mapping in screener
++1949780 feat: 筛选条件引擎 + touzhi screen 命令
++
++## Files changed
++ .superpowers/sdd/progress.md           |    1 +
++ .superpowers/sdd/review-task-4-r2.diff | 4141 +++++++++++++++
++ .superpowers/sdd/review-task-4.diff    | 4096 +++++++++++++++
++ .superpowers/sdd/review-task-5.diff    | 8727 ++++++++++++++++++++++++++++++++
++ .superpowers/sdd/task-5-brief.md       |  235 +
++ .superpowers/sdd/task-5-report.md      |   36 +
++ src/commands/screen.ts                 |   79 +
++ src/core/filters.ts                    |   54 +
++ src/core/screener.ts                   |   80 +
++ 9 files changed, 17449 insertions(+)
++
++## Diff
++diff --git a/src/commands/screen.ts b/src/commands/screen.ts
++new file mode 100644
++index 0000000..1e48494
++--- /dev/null
+++++ b/src/commands/screen.ts
++@@ -0,0 +1,79 @@
+++// src/commands/screen.ts
+++import { Command } from 'commander';
+++import chalk from 'chalk';
+++import { EastMoneyProvider } from '../providers/eastmoney.js';
+++import { Screener } from '../core/screener.js';
+++import { MemoryCache } from '../utils/cache.js';
+++import { formatScreenTable, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
+++import type { ScreenCriteria } from '../models/types.js';
+++
+++export function registerScreenCommand(program: Command): void {
+++  program
+++    .command('screen')
+++    .description('按条件筛选 A 股 ETF/股票')
+++    .option('--pe-max <n>', '市盈率上限', parseFloat)
+++    .option('--pb-max <n>', '市净率上限', parseFloat)
+++    .option('--roe-min <n>', 'ROE 下限(%)', parseFloat)
+++    .option('--change-min <n>', '涨跌幅下限(%)', parseFloat)
+++    .option('--change-max <n>', '涨跌幅上限(%)', parseFloat)
+++    .option('--volume-ratio-min <n>', '量比下限', parseFloat)
+++    .option('--market <type>', '市场: sh/sz/zxb/cyb/kcb')
+++    .option('--sector <name>', '限定行业板块名称')
+++    .option('--etf-only', '只显示 ETF', false)
+++    .option('--stock-only', '只显示个股', false)
+++    .option('--top <n>', '返回前 N 条结果', parseInt)
+++    .option('--sort <field>', '排序: changePercent/pe/pb/roe/volume/fundFlow', 'changePercent')
+++    .action(async (options) => {
+++      const provider = new EastMoneyProvider();
+++      const cache = new MemoryCache();
+++      const screener = new Screener(provider, cache);
+++
+++      const criteria: ScreenCriteria = {
+++        peMax: options.peMax,
+++        pbMax: options.pbMax,
+++        roeMin: options.roeMin,
+++        changeMin: options.changeMin,
+++        changeMax: options.changeMax,
+++        volumeRatioMin: options.volumeRatioMin,
+++        market: options.market,
+++        sector: options.sector,
+++        etfOnly: options.etfOnly,
+++        stockOnly: options.stockOnly,
+++        top: options.top,
+++        sort: options.sort,
+++      };
+++
+++      // 校验：至少有一个筛选条件（排除 sort 和 top，它们不是筛选条件）
+++      const hasFilter =
+++        criteria.peMax !== undefined ||
+++        criteria.pbMax !== undefined ||
+++        criteria.roeMin !== undefined ||
+++        criteria.changeMin !== undefined ||
+++        criteria.changeMax !== undefined ||
+++        criteria.volumeRatioMin !== undefined ||
+++        criteria.market !== undefined ||
+++        criteria.sector !== undefined ||
+++        criteria.etfOnly === true ||
+++        criteria.stockOnly === true;
+++      if (!hasFilter) {
+++        console.log(chalk.yellow('请至少指定一个筛选条件。使用 touzhi screen --help 查看所有选项。'));
+++        process.exit(0);
+++      }
+++
+++      try {
+++        spinnerStart('正在筛选');
+++        const results = await screener.screen(criteria);
+++        spinnerDone(`筛选完成，共 ${results.length} 个结果`);
+++
+++        if (results.length === 0) {
+++          console.log(chalk.gray('无符合条件的结果'));
+++        } else {
+++          console.log(formatScreenTable(results));
+++        }
+++      } catch (err: any) {
+++        spinnerFail(err.message);
+++        console.error(chalk.red(`错误: ${err.message}`));
+++        process.exit(1);
+++      }
+++    });
+++}
++diff --git a/src/core/filters.ts b/src/core/filters.ts
++new file mode 100644
++index 0000000..a8d6ef5
++--- /dev/null
+++++ b/src/core/filters.ts
++@@ -0,0 +1,54 @@
+++// src/core/filters.ts
+++import type { Quote, ScreenCriteria } from '../models/types.js';
+++
+++/** 筛选器类型：接受行情列表，返回筛选后的列表 */
+++type FilterFn = (quotes: Quote[]) => Quote[];
+++
+++/**
+++ * 将 ScreenCriteria 转为一系列可组合的 FilterFn
+++ */
+++export function buildFilters(criteria: ScreenCriteria): FilterFn[] {
+++  const filters: FilterFn[] = [];
+++
+++  if (criteria.peMax !== undefined) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.pe > 0 && q.pe <= criteria.peMax!));
+++  }
+++  if (criteria.pbMax !== undefined) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.pb > 0 && q.pb <= criteria.pbMax!));
+++  }
+++  if (criteria.roeMin !== undefined) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.roe >= criteria.roeMin!));
+++  }
+++  if (criteria.changeMin !== undefined) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.changePercent >= criteria.changeMin!));
+++  }
+++  if (criteria.changeMax !== undefined) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.changePercent <= criteria.changeMax!));
+++  }
+++  if (criteria.volumeRatioMin !== undefined) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.volumeRatio >= criteria.volumeRatioMin!));
+++  }
+++  if (criteria.market) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.market === criteria.market));
+++  }
+++  if (criteria.sector) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.sector.includes(criteria.sector!)));
+++  }
+++  if (criteria.etfOnly) {
+++    filters.push((qs: Quote[]) => qs.filter(q => q.isETF));
+++  }
+++  if (criteria.stockOnly) {
+++    filters.push((qs: Quote[]) => qs.filter(q => !q.isETF));
+++  }
+++
+++  return filters;
+++}
+++
+++/** 应用所有筛选器 */
+++export function applyFilters(quotes: Quote[], filters: FilterFn[]): Quote[] {
+++  let result = quotes;
+++  for (const fn of filters) {
+++    result = fn(result);
+++  }
+++  return result;
+++}
++diff --git a/src/core/screener.ts b/src/core/screener.ts
++new file mode 100644
++index 0000000..2c82c98
++--- /dev/null
+++++ b/src/core/screener.ts
++@@ -0,0 +1,80 @@
+++// src/core/screener.ts
+++import type { MarketDataProvider } from '../providers/interface.js';
+++import type { Quote, ScreenCriteria } from '../models/types.js';
+++import { MemoryCache, TTL } from '../utils/cache.js';
+++import { buildFilters, applyFilters } from './filters.js';
+++
+++export class Screener {
+++  constructor(
+++    private provider: MarketDataProvider,
+++    private cache: MemoryCache,
+++  ) {}
+++
+++  async screen(criteria: ScreenCriteria): Promise<Quote[]> {
+++    // 获取行情数据（缓存键按板块区分）
+++    const cacheKey = criteria.sector
+++      ? `quotes:sector:${criteria.sector}`
+++      : 'quotes:all';
+++
+++    const { data: quotes } = await this.cache.getOrFetch(cacheKey, TTL.QUOTE, async () => {
+++      // 如果有板块限制，先获取板块成分股代码，再批量取行情
+++      if (criteria.sector) {
+++        // 先取板块列表找到匹配的
+++        const sectors = await this.provider.getSectors();
+++        const matched = sectors.find(s => s.name.includes(criteria.sector!));
+++        if (!matched) return [];
+++        const stocks = await this.provider.getStocks(matched.code);
+++        const codes = stocks.map(s => s.code);
+++        return this.provider.getQuotes(codes);
+++      }
+++      // 全市场行情：取所有行业板块的成分股并去重
+++      const sectors = await this.provider.getSectors();
+++      const allCodes: string[] = [];
+++      // 只取前 5 个热门板块的成分股以控制请求量
+++      const topSectors = sectors.slice(0, 5);
+++      for (const sector of topSectors) {
+++        try {
+++          const stocks = await this.provider.getStocks(sector.code);
+++          allCodes.push(...stocks.map(s => s.code));
+++        } catch {
+++          // 单个板块失败不阻塞全部
+++        }
+++      }
+++      const uniqueCodes = [...new Set(allCodes)].slice(0, 200); // 最多 200 只
+++      return this.provider.getQuotes(uniqueCodes);
+++    });
+++
+++    // 应用筛选
+++    const filters = buildFilters(criteria);
+++    let result = applyFilters(quotes, filters);
+++
+++    // 排序
+++    if (criteria.sort) {
+++      const getSortValue = (q: Quote, key: string): number => {
+++        switch (key) {
+++          case 'pe': return q.pe;
+++          case 'pb': return q.pb;
+++          case 'roe': return q.roe;
+++          case 'volume': return q.volume;
+++          default: return q.changePercent;
+++        }
+++      };
+++      const sortKey = criteria.sort;
+++      result.sort((a, b) => {
+++        const va = getSortValue(a, sortKey) || 0;
+++        const vb = getSortValue(b, sortKey) || 0;
+++        return vb - va;
+++      });
+++    } else {
+++      // 默认按涨跌幅降序
+++      result.sort((a, b) => b.changePercent - a.changePercent);
+++    }
+++
+++    // Top N
+++    if (criteria.top && criteria.top > 0) {
+++      result = result.slice(0, criteria.top);
+++    }
+++
+++    return result;
+++  }
+++}
+diff --git a/.superpowers/sdd/task-6-brief.md b/.superpowers/sdd/task-6-brief.md
+new file mode 100644
+index 0000000..6228c41
+--- /dev/null
++++ b/.superpowers/sdd/task-6-brief.md
+@@ -0,0 +1,94 @@
++### Task 6: Info 命令
++
++**Files:**
++- Create: `D:\touzhi\src\commands\info.ts`
++
++**Interfaces:**
++- Consumes: `EastMoneyProvider` (Task 2), `formatETFInfo`, `formatStockInfo`, `spinnerStart/Done/Fail` (Task 3)
++- Produces: `registerInfoCommand()` — consumed by index.ts (Task 3)
++
++- [ ] **Step 1: 写 commands/info.ts**
++
++```typescript
++// src/commands/info.ts
++import { Command } from 'commander';
++import chalk from 'chalk';
++import { EastMoneyProvider } from '../providers/eastmoney.js';
++import { formatETFInfo, formatStockInfo, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
++
++const ETF_PREFIXES = ['51', '56', '58', '15', '16', '11', '18'];
++
++function isETFCode(code: string): boolean {
++  return ETF_PREFIXES.some(p => code.startsWith(p)) && code.length === 6;
++}
++
++export function registerInfoCommand(program: Command): void {
++  program
++    .command('info')
++    .description('查看 ETF 或个股的详细信息')
++    .argument('<code>', '6 位代码（ETF 如 512480，个股如 000001）')
++    .action(async (code: string) => {
++      const provider = new EastMoneyProvider();
++
++      if (!/^\d{6}$/.test(code)) {
++        console.log(chalk.red('请输入 6 位数字代码'));
++        process.exit(1);
++      }
++
++      try {
++        if (isETFCode(code)) {
++          spinnerStart(`正在获取 ETF ${code} 详情`);
++          const info = await provider.getETFInfo(code);
++          spinnerDone(`ETF ${info.name}`);
++          console.log(formatETFInfo(info));
++        } else {
++          spinnerStart(`正在获取个股 ${code} 详情`);
++          const info = await provider.getStockInfo(code);
++          spinnerDone(`个股 ${info.name}`);
++          console.log(formatStockInfo(info));
++        }
++      } catch (err: any) {
++        spinnerFail(err.message);
++        console.error(chalk.red(`错误: ${err.message}`));
++        process.exit(1);
++      }
++    });
++}
++```
++
++- [ ] **Step 2: 验证编译 + CLI 完整性**
++
++```bash
++cd D:\touzhi && npx tsc --noEmit
++```
++
++Expected: 无类型错误，三个命令注册完整
++
++- [ ] **Step 3: 快速验证 CLI 输出**
++
++```bash
++cd D:\touzhi && npx tsx src/index.ts --help
++```
++
++Expected: 显示命令列表 (sector, screen, info)
++
++```bash
++cd D:\touzhi && npx tsx src/index.ts sector --help
++```
++
++Expected: 显示 sector 命令的选项说明
++
++```bash
++cd D:\touzhi && npx tsx src/index.ts screen --help
++```
++
++Expected: 显示 screen 命令的选项说明
++
++- [ ] **Step 4: 提交**
++
++```bash
++cd D:\touzhi && git add -A && git commit -m "feat: touzhi info 命令"
++```
++
++---
++
+diff --git a/src/commands/info.ts b/src/commands/info.ts
+new file mode 100644
+index 0000000..f275f02
+--- /dev/null
++++ b/src/commands/info.ts
+@@ -0,0 +1,44 @@
++// src/commands/info.ts
++import { Command } from 'commander';
++import chalk from 'chalk';
++import { EastMoneyProvider } from '../providers/eastmoney.js';
++import { formatETFInfo, formatStockInfo, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
++
++const ETF_PREFIXES = ['51', '56', '58', '15', '16', '11', '18'];
++
++function isETFCode(code: string): boolean {
++  return ETF_PREFIXES.some(p => code.startsWith(p)) && code.length === 6;
++}
++
++export function registerInfoCommand(program: Command): void {
++  program
++    .command('info')
++    .description('查看 ETF 或个股的详细信息')
++    .argument('<code>', '6 位代码（ETF 如 512480，个股如 000001）')
++    .action(async (code: string) => {
++      const provider = new EastMoneyProvider();
++
++      if (!/^\d{6}$/.test(code)) {
++        console.log(chalk.red('请输入 6 位数字代码'));
++        process.exit(1);
++      }
++
++      try {
++        if (isETFCode(code)) {
++          spinnerStart(`正在获取 ETF ${code} 详情`);
++          const info = await provider.getETFInfo(code);
++          spinnerDone(`ETF ${info.name}`);
++          console.log(formatETFInfo(info));
++        } else {
++          spinnerStart(`正在获取个股 ${code} 详情`);
++          const info = await provider.getStockInfo(code);
++          spinnerDone(`个股 ${info.name}`);
++          console.log(formatStockInfo(info));
++        }
++      } catch (err: any) {
++        spinnerFail(err.message);
++        console.error(chalk.red(`错误: ${err.message}`));
++        process.exit(1);
++      }
++    });
++}

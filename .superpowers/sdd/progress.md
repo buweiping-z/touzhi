@@ -3,3 +3,4 @@ Task 2: complete (9e5bcf7..78bd553, review clean, Minor: unused import ETFHoldin
 Task 3: complete (78bd553..d7aa33e, review clean, Minor: dash() conflates zero with no-data, price.toFixed() bypasses dash guard)
 Task 4: complete (d7aa33e..d394425, 1 fix round, review clean)
 Task 5: complete (d394425..1750e94, 1 fix round, review clean)
+Task 6: complete (1750e94..4fae63d, review clean)

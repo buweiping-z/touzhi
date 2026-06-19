@@ -2,6 +2,8 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { EastMoneyProvider } from '../providers/eastmoney.js';
+import { SinaProvider } from '../providers/sina.js';
+import { FallbackProvider } from '../providers/fallback.js';
 import { SectorAnalyzer } from '../core/sector-analyzer.js';
 import { MemoryCache, TTL } from '../utils/cache.js';
 import { formatSectorTable, formatScreenTable, spinnerStart, spinnerDone, spinnerFail, colorChange, colorAmount } from '../utils/format.js';
@@ -16,7 +18,7 @@ export function registerSectorCommand(program: Command): void {
     .option('--detail <name>', '展开指定板块的成分股详情')
     .option('--etf-only', '只看有对应 ETF 的板块', false)
     .action(async (options) => {
-      const provider = new EastMoneyProvider();
+      const provider = new FallbackProvider(new EastMoneyProvider(), new SinaProvider());
       const cache = new MemoryCache();
       const analyzer = new SectorAnalyzer(provider, cache);
 

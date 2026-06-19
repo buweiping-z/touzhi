@@ -2,6 +2,8 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { EastMoneyProvider } from '../providers/eastmoney.js';
+import { SinaProvider } from '../providers/sina.js';
+import { FallbackProvider } from '../providers/fallback.js';
 import { Screener } from '../core/screener.js';
 import { MemoryCache } from '../utils/cache.js';
 import { formatScreenTable, spinnerStart, spinnerDone, spinnerFail } from '../utils/format.js';
@@ -24,7 +26,7 @@ export function registerScreenCommand(program: Command): void {
     .option('--top <n>', '返回前 N 条结果', parseInt)
     .option('--sort <field>', '排序: changePercent/pe/pb/roe/volume/fundFlow', 'changePercent')
     .action(async (options) => {
-      const provider = new EastMoneyProvider();
+      const provider = new FallbackProvider(new EastMoneyProvider(), new SinaProvider());
       const cache = new MemoryCache();
       const screener = new Screener(provider, cache);
 
