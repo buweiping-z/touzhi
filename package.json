@@ -1,7 +1,7 @@
 {
   "name": "touzhi",
   "version": "0.1.0",
-  "description": "A股 ETF/股票筛选命令行工具",
+  "description": "A股 ETF/股票筛选命令行工具 — 行业板块分析、多条件标的筛选、实时行情查询，数据源覆盖东方财富与新浪财经",
   "type": "module",
   "bin": {
     "touzhi": "./dist/index.js"

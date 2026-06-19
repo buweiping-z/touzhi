@@ -4,3 +4,4 @@ Task 3: complete (78bd553..d7aa33e, review clean, Minor: dash() conflates zero w
 Task 4: complete (d7aa33e..d394425, 1 fix round, review clean)
 Task 5: complete (d394425..1750e94, 1 fix round, review clean)
 Task 6: complete (1750e94..4fae63d, review clean)
+Task 7: complete (4fae63d..d62e4f7, review clean, known: execSync blocking, Sina stubs)
