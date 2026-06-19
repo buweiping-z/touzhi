@@ -21,13 +21,13 @@ export class FallbackProvider implements MarketDataProvider {
     try {
       return await primaryFn();
     } catch (primaryErr: any) {
-      console.error(chalk.yellow(`⚠ ${this.primary.name} ${methodName} 失败: ${primaryErr.message}`));
-      console.error(chalk.gray(`  自动切换至 ${this.backup.name}...`));
+      // 先尝试备份，成功后静默降级；仅当备份也失败时才输出主数据源的错误
       try {
         const result = await fallbackFn();
-        console.error(chalk.green(`  ${this.backup.name} 返回数据`));
         return result;
       } catch (backupErr: any) {
+        console.error(chalk.yellow(`⚠ ${this.primary.name} ${methodName} 失败: ${primaryErr.message}`));
+        console.error(chalk.gray(`  自动切换至 ${this.backup.name}...`));
         throw new Error(`所有数据源均失败 (${this.primary.name}: ${primaryErr.message}, ${this.backup.name}: ${backupErr.message})`);
       }
     }

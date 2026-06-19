@@ -16,7 +16,7 @@ export class Screener {
       ? `quotes:sector:${criteria.sector}`
       : 'quotes:all';
 
-    const { data: quotes } = await this.cache.getOrFetch(cacheKey, TTL.QUOTE, async () => {
+    const { data: quotes, cached } = await this.cache.getOrFetch(cacheKey, TTL.QUOTE, async () => {
       // 如果有板块限制，先获取板块成分股代码，再批量取行情
       if (criteria.sector) {
         // 先取板块列表找到匹配的
@@ -30,19 +30,24 @@ export class Screener {
       // 全市场行情：取所有行业板块的成分股并去重
       const sectors = await this.provider.getSectors();
       const allCodes: string[] = [];
-      // 只取前 5 个热门板块的成分股以控制请求量
-      const topSectors = sectors.slice(0, 5);
-      for (const sector of topSectors) {
+      // 遍历所有板块，但限制总代码数以控制请求量
+      for (const sector of sectors) {
         try {
           const stocks = await this.provider.getStocks(sector.code);
           allCodes.push(...stocks.map(s => s.code));
+          if (allCodes.length >= 500) break;
         } catch {
           // 单个板块失败不阻塞全部
         }
       }
-      const uniqueCodes = [...new Set(allCodes)].slice(0, 200); // 最多 200 只
+      const uniqueCodes = [...new Set(allCodes)].slice(0, 500); // 最多 500 只
       return this.provider.getQuotes(uniqueCodes);
     });
+
+    // 不缓存空结果，保证后续调用重新获取（如板块无数据或全部失败时）
+    if (quotes.length === 0 && cached) {
+      this.cache.delete(cacheKey);
+    }
 
     // 应用筛选
     const filters = buildFilters(criteria);
@@ -56,6 +61,7 @@ export class Screener {
           case 'pb': return q.pb;
           case 'roe': return q.roe;
           case 'volume': return q.volume;
+          case 'fundFlow': return 0; // fundFlow 是板块级指标，个股/ETF Quote 维度不支持该排序
           default: return q.changePercent;
         }
       };

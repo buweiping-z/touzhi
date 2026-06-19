@@ -41,6 +41,11 @@ export class MemoryCache {
     return { data: fresh, cached: false };
   }
 
+  /** 删除指定键的缓存 */
+  delete(key: string): void {
+    this.store.delete(key);
+  }
+
   /** 清空所有缓存 */
   clear(): void {
     this.store.clear();

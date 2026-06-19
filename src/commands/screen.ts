@@ -62,6 +62,11 @@ export function registerScreenCommand(program: Command): void {
         process.exit(0);
       }
 
+      // sort=fundFlow 时给出提示，fundFlow 是板块级指标，个股维度按涨跌幅排序
+      if (criteria.sort === 'fundFlow') {
+        console.log(chalk.yellow('⚠ fundFlow 排序仅适用于板块分析，此处按涨跌幅排序'));
+      }
+
       try {
         spinnerStart('正在筛选');
         const results = await screener.screen(criteria);

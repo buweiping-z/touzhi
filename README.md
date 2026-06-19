@@ -31,7 +31,7 @@ npx tsx src/index.ts <command>
 npx tsx src/index.ts sector
 
 # 按资金流向排序
-npx tsx src/index.ts sector --sort fund-flow
+npx tsx src/index.ts sector --sort fundFlow
 
 # 只看前 10 个板块
 npx tsx src/index.ts sector --top 10

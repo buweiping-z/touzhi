@@ -18,9 +18,9 @@ export function colorAmount(v: number): string {
   return chalk.gray('0.00');
 }
 
-/** 占位符处理 */
+/** 占位符处理（0 是有效值，不视为缺失） */
 export function dash(v: any, fmt?: (v: any) => string): string {
-  if (v === undefined || v === null || v === 0) return chalk.gray('--');
+  if (v === undefined || v === null) return chalk.gray('--');
   return fmt ? fmt(v) : String(v);
 }
 
@@ -58,9 +58,9 @@ export function formatScreenTable(quotes: Quote[]): string {
       q.name,
       q.price.toFixed(2),
       colorChange(q.changePercent),
-      dash(q.pe, (v: number) => v.toFixed(2)),
-      dash(q.pb, (v: number) => v.toFixed(2)),
-      dash(q.roe, (v: number) => v.toFixed(1) + '%'),
+      dash(q.pe === 0 ? undefined : q.pe, (v: number) => v.toFixed(2)), // 0 表示无 PE 数据
+      dash(q.pb === 0 ? undefined : q.pb, (v: number) => v.toFixed(2)), // 0 表示无 PB 数据
+      dash(q.roe === 0 ? undefined : q.roe, (v: number) => v.toFixed(1) + '%'), // 0 表示无 ROE 数据
       dash(q.volumeRatio, (v: number) => v.toFixed(2)),
       dash(q.marketCap, (v: number) => v.toFixed(0)),
       q.sector || '--',
@@ -102,8 +102,8 @@ export function formatStockInfo(info: StockInfo): string {
   table.push(
     { '代码': info.code, '名称': info.name },
     { '价格': q.price.toFixed(2), '涨跌幅': colorChange(q.changePercent) },
-    { 'PE': dash(q.pe, (v: number) => v.toFixed(2)), 'PB': dash(q.pb, (v: number) => v.toFixed(2)) },
-    { 'ROE': dash(q.roe, (v: number) => v.toFixed(1) + '%'), '市值(亿)': dash(q.marketCap, (v: number) => v.toFixed(0)) },
+    { 'PE': dash(q.pe === 0 ? undefined : q.pe, (v: number) => v.toFixed(2)), 'PB': dash(q.pb === 0 ? undefined : q.pb, (v: number) => v.toFixed(2)) },
+    { 'ROE': dash(q.roe === 0 ? undefined : q.roe, (v: number) => v.toFixed(1) + '%'), '市值(亿)': dash(q.marketCap, (v: number) => v.toFixed(0)) },
     { '量比': dash(q.volumeRatio, (v: number) => v.toFixed(2)), '换手率': dash(q.turnover, (v: number) => v.toFixed(2) + '%') },
     { '主力净流入(亿)': colorAmount(f.mainNetInflow), '总股本(亿)': info.totalShares.toFixed(2) },
     { '流通股本(亿)': info.circulatingShares.toFixed(2), 'EPS': info.eps.toFixed(3) },
