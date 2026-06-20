@@ -9,6 +9,7 @@ import { discoverPatterns } from '../agents/evolution/discovery.js';
 import { validatePattern, promoteToRule } from '../agents/evolution/validator.js';
 import { getAllSecids, getHistory } from '../data/database.js';
 import { syncDailyData } from '../data/sync.js';
+import { SyncDiagnostics } from '../data/diagnostics.js';
 import { decayWeights, applyTunedWeights } from '../agents/evolution/registry.js';
 
 const PORT = 37999;
@@ -71,7 +72,20 @@ export function startAPI(): ReturnType<typeof createServer> {
         res.end(JSON.stringify({ params: p, discovered: cs.length, promoted }));
       } else if (u.pathname === '/sync/run' && req.method === 'POST') {
         const result = await syncDailyData();
+        // 将 synced → number, errors → string[], diagnostics → SyncReport
         res.end(JSON.stringify(result));
+      } else if (u.pathname === '/sync/diagnostics/latest') {
+        const report = SyncDiagnostics.getLatestReport();
+        if (!report) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: 'no sync data found' }));
+        } else {
+          res.end(JSON.stringify(report));
+        }
+      } else if (u.pathname === '/sync/diagnostics') {
+        const limit = parseInt(u.searchParams.get('limit') || '5');
+        const reports = SyncDiagnostics.getRecentReports(limit);
+        res.end(JSON.stringify(reports));
       } else if (u.pathname === '/history') {
         res.end(JSON.stringify(getHistory(u.searchParams.get('secid') || '', parseInt(u.searchParams.get('days') || '30'))));
       } else {
