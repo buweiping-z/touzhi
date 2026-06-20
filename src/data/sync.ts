@@ -1,8 +1,11 @@
 // src/data/sync.ts
 // Daily data sync module — orchestrates K-line sync for tracked secids
+// with full-link diagnostics via SyncDiagnostics
 
-import { HistoryProvider } from '../providers/history.js';
+import { fetchOne } from '../providers/history.js';
 import { insertDailyKLines, getAllSecids } from './database.js';
+import { SyncDiagnostics, classifyError } from './diagnostics.js';
+import type { SyncReport } from './diagnostics.js';
 
 const TRACKED_SECIDS = [
   // 宽基 ETF
@@ -18,29 +21,76 @@ const TRACKED_SECIDS = [
   '90.BK0480','90.BK0477','90.BK0456','90.BK0438','90.BK0432','90.BK0430','90.BK0543','90.BK0576',
 ];
 
-export async function syncDailyData(): Promise<{ synced: number; errors: string[] }> {
+export async function syncDailyData(): Promise<{
+  synced: number;
+  errors: string[];
+  diagnostics?: SyncReport;
+}> {
   const errors: string[] = [];
+  const diag = new SyncDiagnostics();
+
   try {
-    const provider = new HistoryProvider();
     const existing = new Set(getAllSecids());
     const toSync = [...new Set([...TRACKED_SECIDS, ...existing])];
     console.log(`[sync] Fetching ${toSync.length} secids...`);
-    const results = await provider.fetchBatch(toSync, 90);
-    console.log(`[sync] Got results for ${results.size}/${toSync.length} secids`);
-    let total = 0;
-    for (const secid of toSync) {
-      const klines = results.get(secid);
-      if (!klines || klines.length === 0) {
-        const errMsg = `${secid}: 无数据`;
-        errors.push(errMsg);
-      } else {
-        total += insertDailyKLines(secid, klines);
+
+    let totalKlines = 0;
+    let batchNum = 0;
+    const CONCURRENCY = 4;
+
+    for (let i = 0; i < toSync.length; i += CONCURRENCY) {
+      const batch = toSync.slice(i, i + CONCURRENCY);
+      const batchStart = Date.now();
+
+      const batchResults = await Promise.allSettled(
+        batch.map(async (secid, idx) => {
+          const start = Date.now();
+          try {
+            const klines = await fetchOne(secid, 90, idx);
+            const duration = Date.now() - start;
+            if (klines.length > 0) {
+              diag.recordFetch(secid, batchNum, idx, { ok: true, klineCount: klines.length, durationMs: duration });
+              return { secid, klines, ok: true };
+            } else {
+              diag.recordFetch(secid, batchNum, idx, { ok: false, status: 'empty_response', errorMsg: '返回 0 条 K 线', durationMs: duration });
+              return { secid, klines: [], ok: false };
+            }
+          } catch (err: any) {
+            const duration = Date.now() - start;
+            const status = classifyError(err);
+            const msg = err?.stderr || err?.message || String(err);
+            diag.recordFetch(secid, batchNum, idx, { ok: false, status, errorMsg: msg.slice(0, 500), durationMs: duration });
+            return { secid, klines: [], ok: false };
+          }
+        }),
+      );
+
+      // Process results & record batch
+      let batchSuccess = 0;
+      let batchFailed = 0;
+      for (const r of batchResults) {
+        if (r.status === 'fulfilled' && r.value.ok) {
+          totalKlines += insertDailyKLines(r.value.secid, r.value.klines);
+          batchSuccess++;
+        } else {
+          const secid = r.status === 'fulfilled' ? r.value.secid : 'unknown';
+          errors.push(`${secid}: 数据获取失败`);
+          batchFailed++;
+        }
       }
+
+      diag.recordBatch(batchNum, Date.now() - batchStart);
+      batchNum++;
     }
+
+    const diagReport = diag.finalize(toSync.length);
+    console.log(`[sync] ${diagReport.successCount}/${toSync.length} secids OK, ${totalKlines} klines, ${diagReport.totalDurationMs}ms`);
+
     if (errors.length > 0) {
-      console.log(`[sync] ${errors.length} secids failed: ${errors.slice(0, 5).join(', ')}${errors.length > 5 ? '...' : ''}`);
+      console.log(`[sync] ${errors.length} failures: ${errors.slice(0, 5).join(', ')}${errors.length > 5 ? '...' : ''}`);
     }
-    return { synced: total, errors };
+
+    return { synced: totalKlines, errors, diagnostics: diagReport };
   } catch (err: any) {
     console.error('[sync] syncDailyData failed:', err?.message || err);
     return { synced: 0, errors: [err?.message || 'unknown error'] };
