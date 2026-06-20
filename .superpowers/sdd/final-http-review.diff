@@ -1,0 +1,187 @@
+# Review package: 8d7cefa..HEAD
+
+## Commits
+df9f5ae feat: fetchOne HTTP 路由 — ETF 优先新浪/腾讯, browser 兜底
+bc55136 feat: 新增 http-kline.ts — 新浪/腾讯 HTTP K线获取, 无浏览器依赖
+
+## Files changed
+ src/providers/history.ts    | 17 +++++++-
+ src/providers/http-kline.ts | 99 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 114 insertions(+), 2 deletions(-)
+
+## Diff
+diff --git a/src/providers/history.ts b/src/providers/history.ts
+index e5f82d2..85238d6 100644
+--- a/src/providers/history.ts
++++ b/src/providers/history.ts
+@@ -1,16 +1,17 @@
+ // src/providers/history.ts
+ // 用 OpenCLI 浏览器获取东方财富历史 K 线 JSON 数据
+ import { execSync } from 'child_process';
+ import { promisify } from 'util';
+ import { exec } from 'child_process';
+ import type { KLine } from '../models/types.js';
++import { fetchHttpKLine } from './http-kline.js';
+ 
+ const execAsync = promisify(exec);
+ const BASE = 'https://push2his.eastmoney.com/api/qt/stock/kline/get';
+ const CONCURRENCY = 4; // 并行浏览器 session 数
+ 
+ function buildUrl(secid: string, days: number): string {
+   return `${BASE}?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&klt=101&fqt=1&end=20500101&lmt=${days}`;
+ }
+ 
+ function parseKLine(raw: string): KLine | null {
+@@ -40,33 +41,45 @@ async function tryFetch(secid: string, days: number, slot: number): Promise<KLin
+   await execAsync(`opencli browser ${session} open "${url}"`, { timeout: 15000 });
+   const { stdout } = await execAsync(
+     `opencli browser ${session} eval "document.body.textContent.trim()"`,
+     { timeout: 10000, maxBuffer: 2 * 1024 * 1024 },
+   );
+   const json = JSON.parse(stdout.trim());
+   const klines: string[] = json?.data?.klines ?? [];
+   return klines.map(parseKLine).filter((k): k is KLine => k !== null);
+ }
+ 
+-/** 取数 + 1 次重试（2s 延迟） */
+-async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
++/** browser 取数 + 1 次重试（2s 延迟） */
++async function fetchOneBrowser(secid: string, days: number, slot: number): Promise<KLine[]> {
+   let first: KLine[];
+   try {
+     first = await tryFetch(secid, days, slot);
+   } catch {
+     first = [];
+   }
+   if (first.length > 0) return first;
+   await sleep(2000);
+   return tryFetch(secid, days, slot);
+ }
+ 
++/** 取数入口 — ETF 优先 HTTP（新浪→腾讯→browser），板块指数直接 browser */
++async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
++  const market = secid.split('.')[0];
++  if (market === '0' || market === '1') {
++    try {
++      const result = await fetchHttpKLine(secid, days);
++      if (result.length > 0) return result;
++    } catch { /* HTTP 双源都失败，走 browser 兜底 */ }
++  }
++  return fetchOneBrowser(secid, days, slot);
++}
++
+ export { tryFetch, fetchOne }; // 导出供 sync.ts 诊断层直接调用
+ 
+ export class HistoryProvider {
+   readonly name = 'history';
+ 
+   async fetchDailyKLine(secid: string, days: number): Promise<KLine[]> {
+     return fetchOne(secid, days, 0);
+   }
+ 
+   async fetchBatch(secids: string[], days: number): Promise<Map<string, KLine[]>> {
+diff --git a/src/providers/http-kline.ts b/src/providers/http-kline.ts
+new file mode 100644
+index 0000000..32769ed
+--- /dev/null
++++ b/src/providers/http-kline.ts
+@@ -0,0 +1,99 @@
++// src/providers/http-kline.ts
++// 新浪 / 腾讯 HTTP K 线获取 — Node.js 原生 fetch，无浏览器依赖
++import type { KLine } from '../models/types.js';
++
++/** 东方财富 secid → HTTP API symbol: 0.159915→sz159915, 1.510300→sh510300, 90.*→null */
++export function toHttpSymbol(secid: string): string | null {
++  const idx = secid.indexOf('.');
++  if (idx === -1) return null;
++  const market = secid.slice(0, idx);
++  const code = secid.slice(idx + 1);
++  if (market === '0') return 'sz' + code;
++  if (market === '1') return 'sh' + code;
++  return null;
++}
++
++/** 由连续 close 计算 changePct，首条为 0，后续 (close-prevClose)/prevClose*100 */
++function computeChangePct(bars: KLine[]): KLine[] {
++  for (let i = 0; i < bars.length; i++) {
++    if (i === 0 || bars[i - 1].close === 0) {
++      bars[i].changePct = 0;
++    } else {
++      bars[i].changePct = parseFloat(
++        ((bars[i].close - bars[i - 1].close) / bars[i - 1].close * 100).toFixed(2),
++      );
++    }
++  }
++  return bars;
++}
++
++const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
++
++async function fetchFromSina(symbol: string, days: number): Promise<KLine[]> {
++  const url =
++    `https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData` +
++    `?symbol=${symbol}&scale=240&ma=no&datalen=${days}`;
++  const res = await fetch(url, {
++    headers: { 'User-Agent': UA, Accept: 'application/json' },
++    signal: AbortSignal.timeout(10000),
++  });
++  if (!res.ok) return [];
++  const raw: any[] = await res.json();
++  if (!Array.isArray(raw) || raw.length === 0) return [];
++  const bars: KLine[] = raw.map((d: any) => ({
++    date: String(d.day || ''),
++    open: parseFloat(d.open) || 0,
++    close: parseFloat(d.close) || 0,
++    high: parseFloat(d.high) || 0,
++    low: parseFloat(d.low) || 0,
++    volume: Math.round((parseFloat(d.volume) || 0) / 100), // 新浪返回股数，转为手
++    amount: 0,
++    changePct: 0,
++    turnover: 0,
++  }));
++  return computeChangePct(bars);
++}
++
++async function fetchFromTencent(symbol: string, days: number): Promise<KLine[]> {
++  const url =
++    `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get` +
++    `?param=${symbol},day,,,${days},qfq`;
++  const res = await fetch(url, {
++    headers: { 'User-Agent': UA, Accept: 'application/json' },
++    signal: AbortSignal.timeout(10000),
++  });
++  if (!res.ok) return [];
++  const json: any = await res.json();
++  const rows: any[] = json?.data?.[symbol]?.qfqday ?? json?.data?.[symbol]?.day ?? [];
++  if (!Array.isArray(rows) || rows.length === 0) return [];
++  const bars: KLine[] = rows.map((r: any) => ({
++    date: String(r[0] || ''),
++    open: parseFloat(r[1]) || 0,
++    close: parseFloat(r[2]) || 0,
++    high: parseFloat(r[3]) || 0,
++    low: parseFloat(r[4]) || 0,
++    volume: Math.round(parseFloat(r[5]) || 0), // 腾讯返回手数
++    amount: 0,
++    changePct: 0,
++    turnover: 0,
++  }));
++  return computeChangePct(bars);
++}
++
++/** 新浪 → 腾讯 → []。仅处理 ETF/股票（0./1. 前缀），板块指数返回 [] */
++export async function fetchHttpKLine(secid: string, days: number): Promise<KLine[]> {
++  const symbol = toHttpSymbol(secid);
++  if (!symbol) return [];
++
++  try {
++    const result = await fetchFromSina(symbol, days);
++    if (result.length > 0) return result;
++  } catch { /* fall through */ }
++
++  try {
++    const result = await fetchFromTencent(symbol, days);
++    if (result.length > 0) return result;
++  } catch { /* fall through */ }
++
++  return [];
++}

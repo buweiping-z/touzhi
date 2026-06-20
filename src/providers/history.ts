@@ -68,7 +68,9 @@ async function fetchOne(secid: string, days: number, slot: number): Promise<KLin
     try {
       const result = await fetchHttpKLine(secid, days);
       if (result.length > 0) return result;
-    } catch { /* HTTP 双源都失败，走 browser 兜底 */ }
+    } catch (e) {
+      console.warn(`[history] HTTP kline failed for ${secid}, falling back to browser:`, (e as Error)?.message || String(e));
+    }
   }
   return fetchOneBrowser(secid, days, slot);
 }

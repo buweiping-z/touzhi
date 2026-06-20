@@ -3,3 +3,6 @@ Task 2: complete (commits ab2049d..801f9fd, review clean — minor/important fin
 Task 3: complete (commits 801f9fd..8e1984a, review clean)
 Task 4: complete (commits 8e1984a..09e6332, review clean)
 Task 5: complete (commits 09e6332..91cb76a, review clean)
+Fixes: complete (commit fde0745, C1/C2/I1/I2/I3 resolved)
+Task HTTP-1: complete (commits 8d7cefa..bc55136, review clean)
+Task HTTP-2: complete (commits bc55136..df9f5ae, review clean)

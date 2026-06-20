@@ -19,9 +19,7 @@ function computeChangePct(bars: KLine[]): KLine[] {
     if (i === 0 || bars[i - 1].close === 0) {
       bars[i].changePct = 0;
     } else {
-      bars[i].changePct = parseFloat(
-        ((bars[i].close - bars[i - 1].close) / bars[i - 1].close * 100).toFixed(2),
-      );
+      bars[i].changePct = ((bars[i].close - bars[i - 1].close) / bars[i - 1].close) * 100;
     }
   }
   return bars;
@@ -88,12 +86,16 @@ export async function fetchHttpKLine(secid: string, days: number): Promise<KLine
   try {
     const result = await fetchFromSina(symbol, days);
     if (result.length > 0) return result;
-  } catch { /* fall through */ }
+  } catch (e) {
+    console.warn(`[http-kline] Sina failed for ${symbol}:`, (e as Error)?.message || String(e));
+  }
 
   try {
     const result = await fetchFromTencent(symbol, days);
     if (result.length > 0) return result;
-  } catch { /* fall through */ }
+  } catch (e) {
+    console.warn(`[http-kline] Tencent failed for ${symbol}:`, (e as Error)?.message || String(e));
+  }
 
   return [];
 }
