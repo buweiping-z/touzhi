@@ -6,7 +6,7 @@
 
 **Architecture:** 在现有分层架构上新增 Agent 层。数据层扩展 HistoryProvider (HTTP) + SQLite (better-sqlite3)。Agent 层分 intelligence → analyst(含 evolution 子系统) → pm Pipeline。daemon 用 node-cron 调度，交互 CLI 通过 localhost HTTP 连接。
 
-**Tech Stack:** Node.js 18+ ESM, TypeScript 5.5, better-sqlite3, node-cron, chalk, cli-table3, commander
+**Tech Stack:** Node.js 20+ ESM, TypeScript 5.5, better-sqlite3, node-cron, chalk, cli-table3, commander
 
 ## Global Constraints
 

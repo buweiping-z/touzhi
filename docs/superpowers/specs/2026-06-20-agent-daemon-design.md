@@ -306,7 +306,7 @@ reports/                   # 日报 Markdown 输出目录
 
 | 层 | 选择 | 理由 |
 |----|------|------|
-| 运行时 | Node.js 18+ | 已有 |
+| 运行时 | Node.js 20+ | 已有 |
 | 数据库 | better-sqlite3 | 同步 API, Node 原生, 零运行时依赖 |
 | 调度 | node-cron | 轻量 cron 表达式 |
 | 历史数据 | fetch + 东方财富 HTTP API | 公开 JSON, 无需浏览器 |
