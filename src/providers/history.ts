@@ -4,6 +4,7 @@ import { execSync } from 'child_process';
 import { promisify } from 'util';
 import { exec } from 'child_process';
 import type { KLine } from '../models/types.js';
+import { fetchHttpKLine } from './http-kline.js';
 
 const execAsync = promisify(exec);
 const BASE = 'https://push2his.eastmoney.com/api/qt/stock/kline/get';
@@ -47,8 +48,8 @@ async function tryFetch(secid: string, days: number, slot: number): Promise<KLin
   return klines.map(parseKLine).filter((k): k is KLine => k !== null);
 }
 
-/** 取数 + 1 次重试（2s 延迟） */
-async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
+/** browser 取数 + 1 次重试（2s 延迟） */
+async function fetchOneBrowser(secid: string, days: number, slot: number): Promise<KLine[]> {
   let first: KLine[];
   try {
     first = await tryFetch(secid, days, slot);
@@ -58,6 +59,18 @@ async function fetchOne(secid: string, days: number, slot: number): Promise<KLin
   if (first.length > 0) return first;
   await sleep(2000);
   return tryFetch(secid, days, slot);
+}
+
+/** 取数入口 — ETF 优先 HTTP（新浪→腾讯→browser），板块指数直接 browser */
+async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
+  const market = secid.split('.')[0];
+  if (market === '0' || market === '1') {
+    try {
+      const result = await fetchHttpKLine(secid, days);
+      if (result.length > 0) return result;
+    } catch { /* HTTP 双源都失败，走 browser 兜底 */ }
+  }
+  return fetchOneBrowser(secid, days, slot);
 }
 
 export { tryFetch, fetchOne }; // 导出供 sync.ts 诊断层直接调用
