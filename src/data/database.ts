@@ -101,7 +101,7 @@ export function getHistory(secid: string, days: number): KLine[] {
     `SELECT date, open, close, high, low, volume, amount, change_pct, turnover
      FROM daily_klines
      WHERE secid = ?
-     ORDER BY date DESC
+     ORDER BY date ASC
      LIMIT ?`
   ).all(secid, days) as any[];
 
