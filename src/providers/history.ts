@@ -29,19 +29,35 @@ function parseKLine(raw: string): KLine | null {
   };
 }
 
-async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** 单次取数（不重试），失败时抛出异常供诊断层分类 */
+async function tryFetch(secid: string, days: number, slot: number): Promise<KLine[]> {
   const session = `touzhi-h-${slot}`;
   const url = buildUrl(secid, days);
+  await execAsync(`opencli browser ${session} open "${url}"`, { timeout: 15000 });
+  const { stdout } = await execAsync(
+    `opencli browser ${session} eval "document.body.textContent.trim()"`,
+    { timeout: 10000, maxBuffer: 2 * 1024 * 1024 },
+  );
+  const json = JSON.parse(stdout.trim());
+  const klines: string[] = json?.data?.klines ?? [];
+  return klines.map(parseKLine).filter((k): k is KLine => k !== null);
+}
+
+/** 取数 + 1 次重试（2s 延迟） */
+async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
   try {
-    await execAsync(`opencli browser ${session} open "${url}"`, { timeout: 15000 });
-    const { stdout } = await execAsync(`opencli browser ${session} eval "document.body.textContent.trim()"`, { timeout: 10000, maxBuffer: 2 * 1024 * 1024 });
-    const json = JSON.parse(stdout.trim());
-    const klines: string[] = json?.data?.klines ?? [];
-    return klines.map(parseKLine).filter((k): k is KLine => k !== null);
+    return await tryFetch(secid, days, slot);
   } catch {
-    return [];
+    await sleep(2000);
+    return tryFetch(secid, days, slot);
   }
 }
+
+export { tryFetch, fetchOne }; // 导出供 sync.ts 诊断层直接调用
 
 export class HistoryProvider {
   readonly name = 'history';
@@ -58,7 +74,7 @@ export class HistoryProvider {
     for (let i = 0; i < secids.length; i += CONCURRENCY) {
       const batch = secids.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.allSettled(
-        batch.map((secid, idx) => fetchOne(secid, days, i + idx))
+        batch.map((secid, idx) => fetchOne(secid, days, idx))
       );
       for (let j = 0; j < batch.length; j++) {
         const r = batchResults[j];
