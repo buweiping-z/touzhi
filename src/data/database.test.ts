@@ -1,6 +1,14 @@
 // src/data/database.test.ts
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
+import { tmpdir } from 'os';
+import path from 'path';
+import { existsSync, unlinkSync, rmdirSync } from 'fs';
+
+// Use a test-specific database to avoid polluting production data
+const TEST_DB_PATH = path.join(tmpdir(), 'touzhi-test.db');
+process.env.TOUZHI_DB_PATH = TEST_DB_PATH;
+
 import {
   initDB,
   getDB,
@@ -11,7 +19,13 @@ import {
 
 describe('database', () => {
   before(() => initDB());
-  after(() => closeDB());
+  after(() => {
+    closeDB();
+    // Clean up test database files
+    try { if (existsSync(TEST_DB_PATH)) unlinkSync(TEST_DB_PATH); } catch {}
+    try { if (existsSync(TEST_DB_PATH + '-wal')) unlinkSync(TEST_DB_PATH + '-wal'); } catch {}
+    try { if (existsSync(TEST_DB_PATH + '-shm')) unlinkSync(TEST_DB_PATH + '-shm'); } catch {}
+  });
 
   it('initDB is idempotent', () => {
     initDB();

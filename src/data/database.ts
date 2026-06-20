@@ -8,10 +8,11 @@ import { homedir } from 'os';
 import { existsSync, mkdirSync } from 'fs';
 import type { KLine } from '../models/types.js';
 
-const DATA_DIR = path.join(homedir(), '.touzhi');
-const DB_PATH = path.join(DATA_DIR, 'touzhi.db');
-
 let db: Database.Database | null = null;
+
+function resolveDBPath(): string {
+  return process.env.TOUZHI_DB_PATH || path.join(homedir(), '.touzhi', 'touzhi.db');
+}
 
 export function getDB(): Database.Database {
   if (!db) throw new Error('Database not initialized. Call initDB() first.');
@@ -19,9 +20,11 @@ export function getDB(): Database.Database {
 }
 
 export function initDB(): void {
-  if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+  const dbPath = resolveDBPath();
+  const dataDir = path.dirname(dbPath);
+  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
 
-  db = new Database(DB_PATH);
+  db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
