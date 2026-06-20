@@ -12,6 +12,34 @@ npm run start              # node dist/index.js  (生产模式)
 
 需要 `opencli` CLI 工具在 PATH 中用于网页数据抓取。
 
+## ⚠️ 铁律：禁止假数据
+
+涉及**财经、金融、理财、股票、ETF、基金、债券、期货**等投资类产品的分析、推荐、评分、预测，**所有数据必须来自真实数据源**。绝对禁止：
+
+- ❌ 硬编码 `0.5`、`0`、`[]` 作为估值/资金流/分数的占位值
+- ❌ 用 `Math.random()` 或任何随机值填充投资数据
+- ❌ 凭空编造 PE/PB/ROE/市值/资金流向等关键指标
+- ❌ 在数据缺失时静默降级为假数据而不告警
+
+**正确做法：**
+
+- ✅ 数据源返回 `null`/空 → 标记为"暂无数据"，不生成虚假推荐
+- ✅ 新评分维度先确认数据源可用，再接入规则引擎
+- ✅ 数据缺失时向用户透明告警，不假装有数据
+- ✅ 每个数值字段必须能追溯到具体 API 来源（东方财富 HTTP API / OpenCLI adapter / 浏览器抓取）
+
+**现有真实数据源：**
+
+| 数据 | API | 方式 |
+|------|-----|------|
+| 历史日线 | `push2his.eastmoney.com/api/qt/stock/kline/get` | OpenCLI 浏览器 |
+| 实时行情 | `opencli eastmoney quote` | HTTP adapter |
+| 资金流向 | `opencli eastmoney money-flow` | HTTP adapter |
+| 行业板块 | `opencli eastmoney sectors` | HTTP adapter |
+| 财经新闻 | `finance.sina.com.cn` | OpenCLI 浏览器 |
+| 财经快讯 | `opencli eastmoney kuaixun` | HTTP adapter |
+| 7x24 新闻 | `opencli sinafinance news` | HTTP adapter |
+
 ## Architecture
 
 ```
