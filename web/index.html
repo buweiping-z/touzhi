@@ -84,6 +84,13 @@
         <button class="btn-danger" onclick="triggerEvolution()">🧬 运行进化</button>
       </div>
       <div id="actionMsg" style="margin-top:8px;font-size:12px;"></div>
+      <div id="agentTrace" style="margin-top:12px;font-size:11px;color:var(--muted);line-height:1.8;padding:8px;background:rgba(59,130,246,0.05);border-radius:6px;"></div>
+    </div>
+
+    <!-- 新闻 -->
+    <div class="card" id="newsCard" style="display:none">
+      <h2>📰 财经快讯</h2>
+      <div id="newsContent"></div>
     </div>
 
     <!-- 组合 -->
@@ -135,6 +142,16 @@ async function loadAll() {
     document.getElementById('cashRatio').textContent = (d.cashRatio * 100).toFixed(0) + '%';
     document.getElementById('pickCount').textContent = (d.actions || []).length;
     document.getElementById('reportDate').textContent = d.date;
+    // Agent trace
+    if (d.agentTrace) {
+      document.getElementById('agentTrace').innerHTML =
+        `🔍 ${d.agentTrace.intelligence}<br>📊 ${d.agentTrace.analyst}<br>🎯 ${d.agentTrace.pm}`;
+    }
+    // News
+    if (d.newsSummary) {
+      document.getElementById('newsCard').style.display = '';
+      document.getElementById('newsContent').innerHTML = d.newsSummary.split('; ').map(t => `<div style="padding:4px 0;border-bottom:1px solid var(--border);font-size:13px;">📌 ${t}</div>`).join('');
+    }
 
     // Portfolio
     const tbody = document.getElementById('portfolioBody');

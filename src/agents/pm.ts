@@ -18,5 +18,5 @@ export function decide(report: AnalysisReport): FinalDecision {
     totalW += wgt;
     insertRecommendation(p.symbol, p.name, p.type, p.score, act, `评分 ${(p.score*10).toFixed(0)}/10`);
   }
-  return { date: report.date, portfolio, actions, riskLevel: report.riskWarnings.length > 3 ? 'high' : report.riskWarnings.length > 0 ? 'medium' : 'low', cashRatio: Math.max(0.1, 1 - totalW), previousReview: null };
+  return { date: report.date, portfolio, actions, riskLevel: report.riskWarnings.length > 3 ? 'high' : report.riskWarnings.length > 0 ? 'medium' : 'low', cashRatio: Math.max(0.1, 1 - totalW), previousReview: null, newsSummary: '', agentTrace: { intelligence: '', analyst: '', pm: '' } };
 }

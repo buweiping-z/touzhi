@@ -49,6 +49,14 @@ export interface MarketBriefing {
   anomalies: Anomaly[];
   topMovers: TopMover[];
   volatilityMap: Record<string, number>; // sectorCode → volatility
+  newsHeadlines: NewsItem[];
+}
+
+/** 财经新闻 */
+export interface NewsItem {
+  title: string;
+  source: string;
+  time: string;
 }
 
 /** 推荐标的 */
@@ -101,6 +109,8 @@ export interface FinalDecision {
   riskLevel: 'low' | 'medium' | 'high';
   cashRatio: number;    // 建议现金比例 0-1
   previousReview: string | null;
+  newsSummary: string;
+  agentTrace: { intelligence: string; analyst: string; pm: string };
 }
 
 export interface Action {
