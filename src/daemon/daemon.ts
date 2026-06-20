@@ -26,7 +26,8 @@ function saveReport(d: FinalDecision): void {
 }
 
 async function daily() {
-  await syncDailyData();
+  const s = await syncDailyData();
+  console.log('[daemon] Sync:', s.synced, 'new klines,', s.errors.length, 'errors');
   const d = await runPipeline();
   saveReport(d);
   // Clean up old reports from DB and disk

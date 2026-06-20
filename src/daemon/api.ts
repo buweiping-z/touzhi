@@ -70,7 +70,8 @@ export function startAPI(): ReturnType<typeof createServer> {
         }
         res.end(JSON.stringify({ params: p, discovered: cs.length, promoted }));
       } else if (u.pathname === '/sync/run' && req.method === 'POST') {
-        res.end(JSON.stringify({ synced: await syncDailyData() }));
+        const result = await syncDailyData();
+        res.end(JSON.stringify(result));
       } else if (u.pathname === '/history') {
         res.end(JSON.stringify(getHistory(u.searchParams.get('secid') || '', parseInt(u.searchParams.get('days') || '30'))));
       } else {

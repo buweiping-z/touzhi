@@ -177,11 +177,21 @@ async function syncData() {
   const el = document.getElementById('actionMsg');
   el.textContent = '⏳ 正在同步行情数据...';
   el.style.color = 'var(--muted)';
+  const start = Date.now();
   try {
     const r = await fetch(API + '/sync/run', { method: 'POST' });
     const d = await r.json();
-    el.textContent = `✅ 同步完成，新增 ${d.synced} 条日线数据`;
-    el.style.color = 'var(--green)';
+    const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+    if (d.synced > 0) {
+      el.innerHTML = `✅ 同步完成! 新增 <b>${d.synced}</b> 条日线 (耗时${elapsed}s)`;
+      el.style.color = 'var(--green)';
+    } else if (d.errors?.length > 0) {
+      el.innerHTML = `⚠ 同步完成但无数据。${d.errors.length} 个标的获取失败 (耗时${elapsed}s)<br><small style="color:var(--muted)">${d.errors.slice(0, 3).join(', ')}${d.errors.length > 3 ? '...' : ''}</small>`;
+      el.style.color = 'var(--yellow)';
+    } else {
+      el.textContent = `⚠ 同步完成，新增 0 条 (耗时${elapsed}s)`;
+      el.style.color = 'var(--yellow)';
+    }
     setTimeout(loadAll, 500);
   } catch(e) {
     el.textContent = '❌ 同步失败: ' + e.message;
