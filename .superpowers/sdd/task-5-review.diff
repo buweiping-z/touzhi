@@ -1,0 +1,71 @@
+# Review package: 09e6332..HEAD
+
+## Commits
+91cb76a feat: API 新增 GET /sync/diagnostics/latest + /sync/diagnostics 端点
+
+## Files changed
+ src/daemon/api.ts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+## Diff
+diff --git a/src/daemon/api.ts b/src/daemon/api.ts
+index 0147de3..743b923 100644
+--- a/src/daemon/api.ts
++++ b/src/daemon/api.ts
+@@ -2,20 +2,21 @@
+ import { createServer } from 'http';
+ import { readFileSync, existsSync } from 'fs';
+ import path from 'path';
+ import { fileURLToPath } from 'url';
+ import { runPipeline } from '../agents/pipeline.js';
+ import { runTuner } from '../agents/evolution/tuner.js';
+ import { discoverPatterns } from '../agents/evolution/discovery.js';
+ import { validatePattern, promoteToRule } from '../agents/evolution/validator.js';
+ import { getAllSecids, getHistory } from '../data/database.js';
+ import { syncDailyData } from '../data/sync.js';
++import { SyncDiagnostics } from '../data/diagnostics.js';
+ import { decayWeights, applyTunedWeights } from '../agents/evolution/registry.js';
+ 
+ const PORT = 37999;
+ const __dirname = path.dirname(fileURLToPath(import.meta.url));
+ const WEB_DIR = path.resolve(__dirname, '..', '..', 'web');
+ 
+ const MIME: Record<string, string> = {
+   '.html': 'text/html; charset=utf-8',
+   '.css': 'text/css; charset=utf-8',
+   '.js': 'application/javascript; charset=utf-8',
+@@ -64,21 +65,34 @@ export function startAPI(): ReturnType<typeof createServer> {
+         decayWeights();
+         const cs = await discoverPatterns(s);
+         let promoted = 0;
+         for (const c of cs) {
+           const v = validatePattern(s, c);
+           if (v.passed) { promoteToRule(v); promoted++; }
+         }
+         res.end(JSON.stringify({ params: p, discovered: cs.length, promoted }));
+       } else if (u.pathname === '/sync/run' && req.method === 'POST') {
+         const result = await syncDailyData();
++        // 将 synced → number, errors → string[], diagnostics → SyncReport
+         res.end(JSON.stringify(result));
++      } else if (u.pathname === '/sync/diagnostics/latest') {
++        const report = SyncDiagnostics.getLatestReport();
++        if (!report) {
++          res.statusCode = 404;
++          res.end(JSON.stringify({ error: 'no sync data found' }));
++        } else {
++          res.end(JSON.stringify(report));
++        }
++      } else if (u.pathname === '/sync/diagnostics') {
++        const limit = parseInt(u.searchParams.get('limit') || '5');
++        const reports = SyncDiagnostics.getRecentReports(limit);
++        res.end(JSON.stringify(reports));
+       } else if (u.pathname === '/history') {
+         res.end(JSON.stringify(getHistory(u.searchParams.get('secid') || '', parseInt(u.searchParams.get('days') || '30'))));
+       } else {
+         // Try serving static file
+         const filePath = path.join(WEB_DIR, u.pathname);
+         if (serveStatic(res, filePath)) return;
+         res.statusCode = 404;
+         res.end(JSON.stringify({ error: 'not found' }));
+       }
+     } catch (e: any) {

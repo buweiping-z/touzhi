@@ -1,0 +1,5 @@
+Task 1: complete (commits 5f45b77..ab2049d, review clean)
+Task 2: complete (commits ab2049d..801f9fd, review clean — minor/important findings deferred to final review)
+Task 3: complete (commits 801f9fd..8e1984a, review clean)
+Task 4: complete (commits 8e1984a..09e6332, review clean)
+Task 5: complete (commits 09e6332..91cb76a, review clean)

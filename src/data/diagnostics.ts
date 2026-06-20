@@ -151,7 +151,7 @@ export class SyncDiagnostics {
   static getLatestReport(): SyncReport | null {
     const db = getDB();
     const row = db.prepare(
-      `SELECT sync_id, MAX(started_at) as started_at, COUNT(*) as cnt
+      `SELECT sync_id, MAX(started_at) as started_at
        FROM sync_logs GROUP BY sync_id ORDER BY started_at DESC LIMIT 1`
     ).get() as any;
     if (!row) return null;
@@ -161,7 +161,7 @@ export class SyncDiagnostics {
   static getRecentReports(limit: number = 5): SyncReport[] {
     const db = getDB();
     const rows = db.prepare(
-      `SELECT sync_id, started_at, COUNT(*) as cnt
+      `SELECT sync_id, started_at
        FROM sync_logs GROUP BY sync_id ORDER BY started_at DESC LIMIT ?`
     ).all(limit) as any[];
     return rows.map((r: any) => SyncDiagnostics._buildReport(r.sync_id, r.started_at));

@@ -83,9 +83,15 @@ export function startAPI(): ReturnType<typeof createServer> {
           res.end(JSON.stringify(report));
         }
       } else if (u.pathname === '/sync/diagnostics') {
-        const limit = parseInt(u.searchParams.get('limit') || '5');
+        const raw = parseInt(u.searchParams.get('limit') || '5');
+        const limit = isNaN(raw) ? 5 : Math.min(Math.max(raw, 1), 100);
         const reports = SyncDiagnostics.getRecentReports(limit);
-        res.end(JSON.stringify(reports));
+        res.end(JSON.stringify(reports.map(r => ({
+          syncId: r.syncId, startedAt: r.startedAt, endedAt: r.endedAt,
+          totalSecids: r.totalSecids, successCount: r.successCount,
+          failCount: r.failCount, totalDurationMs: r.totalDurationMs,
+          byStatus: r.byStatus, byBatch: r.byBatch,
+        }))));
       } else if (u.pathname === '/history') {
         res.end(JSON.stringify(getHistory(u.searchParams.get('secid') || '', parseInt(u.searchParams.get('days') || '30'))));
       } else {

@@ -66,16 +66,12 @@ export async function syncDailyData(): Promise<{
       );
 
       // Process results & record batch
-      let batchSuccess = 0;
-      let batchFailed = 0;
       for (const r of batchResults) {
         if (r.status === 'fulfilled' && r.value.ok) {
           totalKlines += insertDailyKLines(r.value.secid, r.value.klines);
-          batchSuccess++;
         } else {
           const secid = r.status === 'fulfilled' ? r.value.secid : 'unknown';
           errors.push(`${secid}: 数据获取失败`);
-          batchFailed++;
         }
       }
 

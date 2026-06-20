@@ -49,12 +49,15 @@ async function tryFetch(secid: string, days: number, slot: number): Promise<KLin
 
 /** 取数 + 1 次重试（2s 延迟） */
 async function fetchOne(secid: string, days: number, slot: number): Promise<KLine[]> {
+  let first: KLine[];
   try {
-    return await tryFetch(secid, days, slot);
+    first = await tryFetch(secid, days, slot);
   } catch {
-    await sleep(2000);
-    return tryFetch(secid, days, slot);
+    first = [];
   }
+  if (first.length > 0) return first;
+  await sleep(2000);
+  return tryFetch(secid, days, slot);
 }
 
 export { tryFetch, fetchOne }; // 导出供 sync.ts 诊断层直接调用
