@@ -2,9 +2,6 @@
 import { execSync } from 'child_process';
 import { getHistory, getAllSecids } from '../data/database.js';
 import { calcVolatility, trendSignal } from './rules/trend.js';
-import { writeFileSync, unlinkSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import type { MarketBriefing, SectorStat, TopMover, Anomaly, NewsItem } from '../models/agent-types.js';
 
 const NEWS_SESSION = 'touzhi-news';
@@ -19,13 +16,12 @@ function openBrowser(url: string): void {
 
 function evalInBrowser(jsCode: string): string {
   try {
-    const tmp = join(tmpdir(), `tzh-news-${Date.now()}.js`);
-    writeFileSync(tmp, jsCode, 'utf-8');
-    const result = execSync(`opencli browser ${NEWS_SESSION} eval "$(cat '${tmp}')"`, {
+    // Compress to single line, escape double quotes for cmd.exe
+    const compressed = jsCode.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+    const escaped = compressed.replace(/"/g, '\\"');
+    return execSync(`opencli browser ${NEWS_SESSION} eval "${escaped}"`, {
       encoding: 'utf-8', timeout: 20000, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    try { unlinkSync(tmp); } catch {}
-    return result;
   } catch {
     return '';
   }
