@@ -4,7 +4,7 @@ export function scoreRotation(stats: SectorStat[], flows: FundFlowTrend[], secto
   let s = 0.5;
   const stat = stats.find(x => x.sectorName === sectorName);
   if (stat) {
-    s += stat.momentum > 0 ? 0.15 : -0.15;
+    s += stat.momentum > 0.5 ? 0.15 : -0.15;
     s += stat.changePct1M > 5 ? 0.10 : stat.changePct1M < -5 ? -0.10 : 0;
     s += stat.relativeStrength > 0 ? 0.10 : -0.05;
   }
