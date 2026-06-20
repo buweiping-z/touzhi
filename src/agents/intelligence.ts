@@ -2,6 +2,9 @@
 import { execSync } from 'child_process';
 import { getHistory, getAllSecids } from '../data/database.js';
 import { calcVolatility, trendSignal } from './rules/trend.js';
+import { writeFileSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { MarketBriefing, SectorStat, TopMover, Anomaly, NewsItem } from '../models/agent-types.js';
 
 const NEWS_SESSION = 'touzhi-news';
@@ -11,14 +14,18 @@ function openBrowser(url: string): void {
     execSync(`opencli browser ${NEWS_SESSION} open "${url}"`, {
       encoding: 'utf-8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
     });
-  } catch { /* ignore — non-critical */ }
+  } catch { /* ignore */ }
 }
 
-function evalInBrowser(js: string): string {
+function evalInBrowser(jsCode: string): string {
   try {
-    return execSync(`opencli browser ${NEWS_SESSION} eval "${js.replace(/"/g, '\\"')}"`, {
+    const tmp = join(tmpdir(), `tzh-news-${Date.now()}.js`);
+    writeFileSync(tmp, jsCode, 'utf-8');
+    const result = execSync(`opencli browser ${NEWS_SESSION} eval "$(cat '${tmp}')"`, {
       encoding: 'utf-8', timeout: 20000, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
+    try { unlinkSync(tmp); } catch {}
+    return result;
   } catch {
     return '';
   }
@@ -29,30 +36,11 @@ async function scrapeNews(): Promise<NewsItem[]> {
   const items: NewsItem[] = [];
   const seen = new Set<string>();
 
-  // 新浪财经首页（静态 HTML，可靠）
   try {
     openBrowser('https://finance.sina.com.cn/');
-    const raw = evalInBrowser(`
-      JSON.stringify(
-        Array.from(document.querySelectorAll('a'))
-          .filter(a => {
-            const t = (a.textContent || '').trim();
-            return t.length > 10 && t.length < 100
-              && !a.href.includes('javascript')
-              && !a.href.includes('download')
-              && !a.href.includes('app.')
-              && !t.includes('查看全部')
-              && !t.includes('金叉股');
-          })
-          .slice(0, 12)
-          .map(a => ({
-            title: (a.textContent || '').trim().substring(0, 100),
-            source: '新浪财经',
-            time: ''
-          }))
-          .filter(x => x.title.length > 8)
-      )
-    `);
+    const raw = evalInBrowser(
+      'JSON.stringify(Array.from(document.querySelectorAll("a")).filter(function(a){var t=(a.textContent||"").trim();return t.length>10&&t.length<100&&a.href.indexOf("javascript")===-1&&a.href.indexOf("download")===-1&&a.href.indexOf("app.")===-1&&t.indexOf("查看全部")===-1&&t.indexOf("金叉股")===-1}).slice(0,12).map(function(a){return{title:(a.textContent||"").trim().substring(0,100),source:"新浪财经",time:""}}).filter(function(x){return x.title.length>8}))'
+    );
     const parsed = JSON.parse(raw || '[]');
     for (const item of parsed) {
       if (!seen.has(item.title)) {
