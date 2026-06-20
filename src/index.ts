@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { registerSectorCommand } from './commands/sector.js';
 import { registerScreenCommand } from './commands/screen.js';
 import { registerInfoCommand } from './commands/info.js';
+import { registerAdviseCommand } from './commands/advise.js';
 
 const program = new Command();
 
@@ -14,5 +15,6 @@ program
 registerSectorCommand(program);
 registerScreenCommand(program);
 registerInfoCommand(program);
+registerAdviseCommand(program);
 
 program.parse(process.argv);
