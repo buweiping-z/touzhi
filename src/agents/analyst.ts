@@ -11,7 +11,7 @@ import type { Quote } from '../models/types.js';
 
 export function analyze(briefing: MarketBriefing): AnalysisReport {
   const rules = loadRules();
-  const DEFAULTS = { trend: 0.35, rotation: 0.20, valuation: 0.20, gann: 0.15, elliott: 0.10 };
+  const DEFAULTS: Record<string, number> = { trend: 0.35, rotation: 0.20, valuation: 0.20, gann: 0.15, elliott: 0.10 };
   // Use loaded rules when registry has entries; otherwise fall back to hardcoded defaults
   const w: Record<string, number> = {};
   if (rules.length > 0) {
