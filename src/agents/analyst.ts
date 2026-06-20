@@ -11,8 +11,8 @@ import type { Quote } from '../models/types.js';
 import type { RealTimeQuote, FundFlowItem } from '../providers/realtime.js';
 
 function makeQuote(sectorCode: string, sectorName: string, quotes: RealTimeQuote[], klineData: { close: number; changePct: number; volume: number; amount: number; turnover: number }): Quote {
-  // Try matching real-time quote first
-  const rt = quotes.find(q => q.code === sectorCode);
+  // API returns codes without market prefix (159915), DB stores with prefix (0.159915)
+  const rt = quotes.find(q => q.code === sectorCode || q.code === sectorCode.replace(/^[01]\./, ''));
   return {
     code: sectorCode,
     name: sectorName,
