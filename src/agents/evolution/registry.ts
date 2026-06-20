@@ -13,7 +13,16 @@ export function saveRule(rule: RuleRecord): void {
 }
 
 export function decayWeights(): void {
-  for (const r of loadRules()) { r.weight = Math.max(0.02, r.weight * (1 - r.decayRate)); r.version += 1; saveRule(r); }
+  const db = getDB();
+  const tx = db.transaction(() => {
+    for (const r of loadRules()) {
+      const rate = r.decayRate || 0.1;
+      r.weight = Math.max(0.02, r.weight * (1 - rate));
+      r.version += 1;
+      saveRule(r);
+    }
+  });
+  tx();
 }
 
 export function applyTunedWeights(params: TunedParams): void {
