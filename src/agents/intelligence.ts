@@ -5,6 +5,33 @@ import { getHistory, getAllSecids } from '../data/database.js';
 import { calcVolatility, trendSignal } from './rules/trend.js';
 import type { MarketBriefing, SectorStat, TopMover, Anomaly } from '../models/agent-types.js';
 
+/** Map tracked secids to human-readable sector names */
+const SECTOR_NAME_MAP: Record<string, string> = {
+  '1.510300': '沪深300',
+  '1.510050': '上证50',
+  '0.159915': '创业板指',
+  '1.588000': '科创50',
+  '0.159845': '中证1000',
+  '1.512480': '半导体',
+  '1.512880': '证券ETF',
+  '0.159941': '纳指ETF',
+  '1.516160': '新能源',
+  '1.512100': '中证500',
+  '0.159766': '医疗ETF',
+  '90.BK0480': '半导体板块',
+  '90.BK0477': '证券板块',
+  '90.BK0456': '新能源板块',
+  '90.BK0438': '医药板块',
+  '90.BK0432': '消费板块',
+  '90.BK0430': '科技板块',
+  '90.BK0543': '军工板块',
+  '90.BK0576': 'AI板块',
+};
+
+function resolveSectorName(secid: string): string {
+  return SECTOR_NAME_MAP[secid] || secid;
+}
+
 export async function collectBriefing(): Promise<MarketBriefing> {
   const secids = getAllSecids();
   const stats: SectorStat[] = [];
@@ -20,10 +47,11 @@ export async function collectBriefing(): Promise<MarketBriefing> {
     const c3m = ((k[k.length - 1].close - k[0].close) / k[0].close) * 100;
     const vol = calcVolatility(k);
     const sig = trendSignal(k);
+    const sectorName = resolveSectorName(s);
 
     stats.push({
       sectorCode: s,
-      sectorName: s,
+      sectorName,
       changePct1M: c1m,
       changePct3M: c3m,
       volatility: vol,
