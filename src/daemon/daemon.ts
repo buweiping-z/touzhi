@@ -1,6 +1,5 @@
 // src/daemon/daemon.ts
 import { writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
-import { execSync } from 'child_process';
 import path from 'path';
 import { initDB, closeDB } from '../data/database.js';
 import { syncDailyData } from '../data/sync.js';
@@ -59,15 +58,18 @@ async function weekly() {
 }
 
 initDB();
-console.log('[daemon] Pre-warming browser sessions...');
-try {
-  execSync('opencli browser touzhi-news open https://finance.sina.com.cn/', { encoding:'utf-8', timeout:30000, stdio:['ignore','pipe','pipe'] });
-  console.log('[daemon] News browser ready');
-} catch { console.log('[daemon] News browser warm-up skipped (timeout)'); }
-try {
-  execSync('opencli browser touzhi-history open https://push2his.eastmoney.com/', { encoding:'utf-8', timeout:30000, stdio:['ignore','pipe','pipe'] });
-  console.log('[daemon] History browser ready');
-} catch { console.log('[daemon] History browser warm-up skipped (timeout)'); }
+
+// Async pre-warm browser sessions (don't block startup)
+import('child_process').then(({ exec }) => {
+  const warm = (name: string, url: string) => {
+    exec(`opencli browser ${name} open "${url}"`, { timeout: 60000 }, (err) => {
+      if (!err) console.log(`[daemon] ${name} browser ready`);
+      else console.log(`[daemon] ${name} browser warm-up: ${err.signal || err.message}`);
+    });
+  };
+  warm('touzhi-news', 'https://finance.sina.com.cn/');
+  warm('touzhi-history', 'https://push2his.eastmoney.com/');
+});
 
 registerCronJobs(daily, weekly);
 const server = startAPI();
