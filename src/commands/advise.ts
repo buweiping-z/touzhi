@@ -18,6 +18,11 @@ export function registerAdviseCommand(program: Command): void {
       }
 
       if (opts.interactive) {
+        // Windows PowerShell 下 stdin 可能不是 TTY，readline 会卡住
+        if (!process.stdin.isTTY && process.platform === 'win32') {
+          console.log('当前终端不支持交互模式，请使用 Git Bash 运行，或使用非交互模式: npx tsx src/index.ts advise');
+          process.exit(0);
+        }
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: 'touzhi> ' });
         console.log('交互模式 (help/quit)');
         rl.prompt();
