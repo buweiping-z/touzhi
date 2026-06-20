@@ -11,9 +11,15 @@ import type { Quote } from '../models/types.js';
 
 export function analyze(briefing: MarketBriefing): AnalysisReport {
   const rules = loadRules();
-  const w: Record<string, number> = { trend: 0.35, rotation: 0.20, valuation: 0.20, gann: 0.15, elliott: 0.10 };
-  for (const r of rules) { if (w[r.category] !== undefined) w[r.category] = r.weight; }
-  const wSum = Object.values(w).reduce((a,b)=>a+b,0);
+  const DEFAULTS = { trend: 0.35, rotation: 0.20, valuation: 0.20, gann: 0.15, elliott: 0.10 };
+  // Use loaded rules when registry has entries; otherwise fall back to hardcoded defaults
+  const w: Record<string, number> = {};
+  if (rules.length > 0) {
+    for (const r of rules) { if (DEFAULTS[r.category] !== undefined) w[r.category] = r.weight; }
+  } else {
+    Object.assign(w, DEFAULTS);
+  }
+  const wSum = Object.values(w).reduce((a,b)=>a+b,0) || 1;
   for (const k of Object.keys(w)) w[k] /= wSum;
 
   const picks: Pick[] = [];
