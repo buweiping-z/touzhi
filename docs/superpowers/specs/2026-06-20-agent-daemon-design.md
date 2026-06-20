@@ -124,23 +124,52 @@ SinaProvider 保持现状（备选兜底，不做为主要数据源）。
 
 ### 2.2 分析师 Agent (`src/agents/analyst.ts`)
 
-纯规则引擎，零外部依赖。
+纯规则引擎 + 自进化，零外部依赖。
 
 ```
-输入: MarketBriefing
+输入: MarketBriefing + 当前活跃规则版本
 输出: AnalysisReport {
-  date, picks[], sectorRotation, riskWarnings[], scorecard{}
+  date, picks[], sectorRotation, riskWarnings[], scorecard{},
+  ruleVersion, evolutionStatus{}
 }
 ```
 
-规则维度：
-1. **趋势评分** (权重 0.4): 20/60 日均线位置 + 近1月/3月涨跌 + 波动率调整
-2. **板块轮动** (权重 0.25): 资金流向趋势(5日/20日) + 动量和反转信号
-3. **估值性价比** (权重 0.25): PE/PB 分位数 + ETF 折溢价 + 规模流动性
-4. **风险过滤** (权重 0.1): 排除 ST / 换手率<1% / 市值<50亿 / 波动率异常
-5. 多维度加权排序，top N 入选
+**基础规则维度（静态框架）：**
+1. **趋势评分** (权重 0.35): 均线位置 + 近1月/3月涨跌 + 波动率调整
+2. **板块轮动** (权重 0.20): 资金流向趋势(5日/20日) + 动量和反转信号
+3. **估值性价比** (权重 0.20): PE/PB 分位数 + ETF 折溢价 + 规模流动性
+4. **江恩理论** (权重 0.15): 时间周期 + Gann 角度线 + 价格回撤位(1/8, 1/4, 3/8, 1/2, 5/8, 3/4, 7/8)
+5. **波浪理论** (权重 0.10): 斐波那契回撤(0.382, 0.5, 0.618) + 5浪推动/3浪修正形态识别
+6. **风险过滤**: 排除 ST / 换手率<1% / 市值<50亿 / 波动率异常
 
-规则文件: `src/agents/rules/valuation.ts`, `risk.ts`
+**自进化子系统 (`src/agents/evolution/`)：**
+
+```
+每周六 06:00 (非交易日，安静环境)
+  → backtestTuner()      // 用持仓/空仓模拟回测最近90天
+  → patternDiscovery()   // 扫描历史数据发现新形态
+  → validateAndPromote() // 回测验证新规则，通过则入库
+```
+
+| 模块 | 职责 |
+|------|------|
+| `tuner.ts` | 参数自动调优 — 用最近 90 天滚动回测，网格搜索最优参数组合（均线周期、斐波那契关键位、Gann 时窗等），输出 `tuned_params.json` |
+| `discovery.ts` | 形态自动发现 — 扫描板块/个股日线序列，匹配 Gann 周期窗口和 Elliott 波浪模板，统计"形态出现后 N 日涨跌分布"，显著偏离随机(>2σ) 的候选入库 |
+| `validator.ts` | 双盲回测 — 候选规则用"训练期前 60 天 → 验证期后 30 天"交叉验证，Sharpe > 0.5 且胜率 > 55% 才通过 |
+| `registry.ts` | 规则版本管理 — 每条规则记录 (id, version, weight, parameter, backtest_sharpe, active_since, decay_rate)。权重按近期表现动态衰减（30 天窗口滚动 Sharpe → 归一化为权重系数） |
+
+**江恩理论计算原语 (`src/agents/rules/gann.ts`)：**
+- `gannCycles(prices, periods=[30,45,90,180])` → 识别时间周期转折点
+- `gannAngles(high, low, days)` → 计算 1×1, 1×2, 2×1 角度线，判断趋势强度
+- `gannRetracement(high, low)` → 1/8~7/8 回撤位计算，当前价在哪个区间
+
+**波浪理论计算原语 (`src/agents/rules/elliott-wave.ts`)：**
+- `detectImpulseWave(prices)` → 5 浪推动形态识别（浪 3 不能最短，浪 4 不进入浪 1 区域）
+- `detectCorrectiveWave(prices)` → A-B-C 修正形态识别
+- `fibonacciLevels(swingHigh, swingLow)` → 0.382, 0.5, 0.618, 1.272, 1.618 关键位
+- `waveDegree(prices)` → 判断当前处于超级循环/循环/初级/中级浪级别
+
+规则文件: `src/agents/rules/trend.ts`, `rotation.ts`, `valuation.ts`, `risk.ts`, `gann.ts`, `elliott-wave.ts`
 
 ### 2.3 产品经理 Agent (`src/agents/pm.ts`)
 
@@ -184,6 +213,11 @@ cron: 每个交易日 15:30 (周一至周五)
   → 写 reports/YYYY-MM-DD.md
   → stdout 输出摘要
   → cleanupOldReports(30)
+
+cron: 每周六 06:00
+  → backtestTuner()     // 参数网格搜索 + 滚动回测
+  → patternDiscovery()  // 扫描 Gann/Elliott 形态候选
+  → validateAndPromote()// 交叉验证 + 规则入库/淘汰
 ```
 
 依赖: `node-cron`
@@ -237,7 +271,7 @@ daemon 启动时在 localhost:37999 暴露 HTTP 管理 API。
 src/
   agents/
     intelligence.ts      # 情报收集
-    analyst.ts            # 分析师
+    analyst.ts            # 分析师 (调度 rules + evolution)
     pm.ts                 # 产品经理
     pipeline.ts           # Pipeline 编排
     rules/
@@ -245,6 +279,13 @@ src/
       rotation.ts         # 板块轮动 (资金流, 动量, 反转)
       valuation.ts        # 估值评分 (PE/PB分位, 折溢价)
       risk.ts             # 风控过滤 (ST, 流动性, 市值)
+      gann.ts             # 江恩理论原语 (时间周期, 角度线, 回撤位)
+      elliott-wave.ts     # 波浪理论原语 (推动浪, 修正浪, 斐波那契)
+    evolution/
+      tuner.ts            # 参数自动调优 (网格搜索 + 滚动回测)
+      discovery.ts        # 形态自动发现 (Gann+Elliott 模板匹配)
+      validator.ts        # 双盲交叉验证 (Sharpe > 0.5, 胜率 > 55%)
+      registry.ts         # 规则版本管理 + 权重动态衰减
   data/
     database.ts           # SQLite 读写, 迁移, 清理
     sync.ts               # 每日数据同步 (15:30 触发)
@@ -279,8 +320,8 @@ reports/                   # 日报 Markdown 输出目录
 
 1. **数据层修复** — 修复 eastmoney.ts 缺口 + history.ts 新 Provider
 2. **历史数据库** — SQLite schema + sync 逻辑
-3. **规则引擎** — 4 个 rules 模块（不依赖 Agent）
-4. **Agent 实现** — intelligence → analyst → pm + pipeline
+3. **规则引擎** — 6 个 rules 模块 + evolution 子系统（不依赖 Agent）
+4. **Agent 实现** — intelligence → analyst(调度 rules+evolution) → pm + pipeline
 5. **Daemon** — scheduler + 日报生成
 6. **交互 CLI** — advise --interactive
 7. **Web 前端** — API 层 + 日报展示
