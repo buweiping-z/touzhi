@@ -1,5 +1,5 @@
 // src/daemon/daemon.ts
-import { writeFileSync, existsSync, mkdirSync } from 'fs';
+import { writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
 import path from 'path';
 import { initDB } from '../data/database.js';
 import { syncDailyData } from '../data/sync.js';
@@ -7,7 +7,7 @@ import { runPipeline } from '../agents/pipeline.js';
 import { runTuner } from '../agents/evolution/tuner.js';
 import { discoverPatterns } from '../agents/evolution/discovery.js';
 import { validatePattern, promoteToRule } from '../agents/evolution/validator.js';
-import { getAllSecids } from '../data/database.js';
+import { getAllSecids, cleanupOldReports } from '../data/database.js';
 import { registerCronJobs } from './scheduler.js';
 import { startAPI } from './api.js';
 import { applyTunedWeights, decayWeights } from '../agents/evolution/registry.js';
@@ -29,7 +29,21 @@ async function daily() {
   await syncDailyData();
   const d = await runPipeline();
   saveReport(d);
-  console.log('[daemon] Report:', d.date, 'risk:', d.riskLevel);
+  // Clean up old reports from DB and disk
+  const deleted = cleanupOldReports(30);
+  let diskDeleted = 0;
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 30);
+  const cutoffStr = cutoff.toISOString().slice(0, 10);
+  if (existsSync('reports')) {
+    for (const f of readdirSync('reports')) {
+      if (f.endsWith('.md') && f.slice(0, 10) < cutoffStr) {
+        unlinkSync(`reports/${f}`);
+        diskDeleted++;
+      }
+    }
+  }
+  console.log('[daemon] Report:', d.date, 'risk:', d.riskLevel, 'cleanup:', deleted, 'db,', diskDeleted, 'files');
 }
 
 async function weekly() {
