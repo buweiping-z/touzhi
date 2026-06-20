@@ -1,0 +1,49 @@
+// src/daemon/daemon.ts
+import { writeFileSync, existsSync, mkdirSync } from 'fs';
+import path from 'path';
+import { initDB } from '../data/database.js';
+import { syncDailyData } from '../data/sync.js';
+import { runPipeline } from '../agents/pipeline.js';
+import { runTuner } from '../agents/evolution/tuner.js';
+import { discoverPatterns } from '../agents/evolution/discovery.js';
+import { validatePattern, promoteToRule } from '../agents/evolution/validator.js';
+import { getAllSecids } from '../data/database.js';
+import { registerCronJobs } from './scheduler.js';
+import { startAPI } from './api.js';
+import { applyTunedWeights, decayWeights } from '../agents/evolution/registry.js';
+import type { FinalDecision } from '../models/agent-types.js';
+
+function saveReport(d: FinalDecision): void {
+  const dir = 'reports';
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  let md = `# 投资日报 ${d.date}\n\n## 推荐组合\n\n| 标的 | 建议 | 仓位 |\n|------|------|------|\n`;
+  for (const p of d.portfolio) {
+    const e = { buy:'🟢买入', hold:'🟡持有', sell:'🔴卖出', watch:'⚪观望' }[p.action];
+    md += `| ${p.symbol} ${p.name} | ${e} | ${(p.weight*100).toFixed(0)}% |\n`;
+  }
+  md += `| 💵 现金 | - | ${(d.cashRatio*100).toFixed(0)}% |\n\n**风险**: ${d.riskLevel}`;
+  writeFileSync(path.join(dir, `${d.date}.md`), md, 'utf-8');
+}
+
+async function daily() {
+  await syncDailyData();
+  const d = await runPipeline();
+  saveReport(d);
+  console.log('[daemon] Report:', d.date, 'risk:', d.riskLevel);
+}
+
+async function weekly() {
+  const s = getAllSecids();
+  applyTunedWeights(await runTuner(s));
+  decayWeights();
+  const cs = await discoverPatterns(s);
+  let n = 0;
+  for (const c of cs) { const v = validatePattern(s, c); if (v.passed) { promoteToRule(v); n++; } }
+  console.log('[daemon] Evolution: promoted', n, '/', cs.length);
+}
+
+initDB();
+registerCronJobs(daily, weekly);
+startAPI();
+process.stdin.resume();
+console.log('[daemon] Started. Ctrl+C to stop.');
