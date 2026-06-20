@@ -9,15 +9,15 @@ const NEWS_SESSION = 'touzhi-news';
 function openBrowser(url: string): void {
   try {
     execSync(`opencli browser ${NEWS_SESSION} open "${url}"`, {
-      encoding: 'utf-8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf-8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
     });
-  } catch { /* ignore */ }
+  } catch { /* ignore — non-critical */ }
 }
 
 function evalInBrowser(js: string): string {
   try {
     return execSync(`opencli browser ${NEWS_SESSION} eval "${js.replace(/"/g, '\\"')}"`, {
-      encoding: 'utf-8', timeout: 10000, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf-8', timeout: 20000, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
   } catch {
     return '';
