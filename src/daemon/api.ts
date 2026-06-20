@@ -10,8 +10,8 @@ import { decayWeights, applyTunedWeights } from '../agents/evolution/registry.js
 
 const PORT = 37999;
 
-export function startAPI(): void {
-  createServer(async (req, res) => {
+export function startAPI(): ReturnType<typeof createServer> {
+  const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     const u = new URL(req.url || '/', `http://localhost:${PORT}`);
     try {
@@ -26,5 +26,15 @@ export function startAPI(): void {
       else if (u.pathname === '/history') res.end(JSON.stringify(getHistory(u.searchParams.get('secid')||'', parseInt(u.searchParams.get('days')||'30'))));
       else { res.statusCode = 404; res.end(JSON.stringify({ error:'not found' })); }
     } catch (e: any) { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); }
-  }).listen(PORT, () => console.log('[daemon] API on http://localhost:' + PORT));
+  });
+  server.on('error', (e: any) => {
+    if (e.code === 'EADDRINUSE') {
+      console.error(`[daemon] Port ${PORT} already in use. Is another instance running?`);
+      process.exit(1);
+    } else {
+      console.error('[daemon] API server error:', e.message);
+    }
+  });
+  server.listen(PORT, () => console.log('[daemon] API on http://localhost:' + PORT));
+  return server;
 }

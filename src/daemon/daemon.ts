@@ -1,7 +1,7 @@
 // src/daemon/daemon.ts
 import { writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
 import path from 'path';
-import { initDB } from '../data/database.js';
+import { initDB, closeDB } from '../data/database.js';
 import { syncDailyData } from '../data/sync.js';
 import { runPipeline } from '../agents/pipeline.js';
 import { runTuner } from '../agents/evolution/tuner.js';
@@ -58,6 +58,16 @@ async function weekly() {
 
 initDB();
 registerCronJobs(daily, weekly);
-startAPI();
+const server = startAPI();
+
+function shutdown(signal: string) {
+  console.log(`[daemon] Received ${signal}, shutting down...`);
+  closeDB();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.stdin.resume();
 console.log('[daemon] Started. Ctrl+C to stop.');
