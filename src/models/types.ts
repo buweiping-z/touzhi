@@ -115,3 +115,16 @@ export interface ScreenCriteria {
 
 /** Sector 命令排序选项 */
 export type SectorSort = 'changePercent' | 'fundFlow';
+
+/** 日线 K 线 */
+export interface KLine {
+  date: string;       // YYYY-MM-DD
+  open: number;
+  close: number;
+  high: number;
+  low: number;
+  volume: number;     // 成交量(手)
+  amount: number;     // 成交额(元)
+  changePct: number;  // 涨跌幅(%)
+  turnover: number;   // 换手率(%)
+}
