@@ -102,7 +102,6 @@ export class EastMoneyProvider implements MarketDataProvider {
   }
 
   async getSectorDetail(sectorCode: string): Promise<SectorDetail> {
-    // 先取板块列表找到目标板块
     const sectors = await this.getSectors();
     const target = sectors.find(s => s.code === sectorCode || s.name === sectorCode);
     if (!target) {
@@ -111,7 +110,30 @@ export class EastMoneyProvider implements MarketDataProvider {
         stocks: [],
       };
     }
-    return { sector: target, stocks: [] };
+    // Open sector detail page and scrape component stocks
+    const url = `${this.BASE}/center/gridlist.html#industry_board_detail_${target.code}`;
+    // Fallback: use the board list page which has a component stock table
+    const detailUrl = `${this.BASE}/center/board/detail.html?code=${target.code}`;
+    browserOpen(detailUrl);
+    waitForTable(10000);
+
+    const jsCode = `
+      JSON.stringify(
+        Array.from(document.querySelectorAll('table')[1]?.rows || document.querySelectorAll('table')[0]?.rows || [])
+          .slice(1)
+          .map(row => {
+            const c = row.cells;
+            const code = (c[0]?.textContent || c[1]?.textContent || '').trim();
+            const name = (c[1]?.textContent || c[2]?.textContent || '').trim();
+            const changePct = parseFloat(c[2]?.textContent || c[3]?.textContent || '0');
+            const mktCap = parseFloat((c[3]?.textContent || c[4]?.textContent || '0').replace(/,/g, ''));
+            return { code, name, changePercent: isNaN(changePct) ? 0 : changePct, marketCap: isNaN(mktCap) ? 0 : mktCap };
+          })
+      )
+    `;
+    const raw = browserEval(jsCode);
+    const stocks: StockBrief[] = safeJsonParse<StockBrief[]>(raw, []);
+    return { sector: target, stocks };
   }
 
   async getStocks(sectorCode: string): Promise<StockBrief[]> {
@@ -184,13 +206,55 @@ export class EastMoneyProvider implements MarketDataProvider {
     const jsCode = `
       JSON.stringify({
         code: '${code}',
-        name: document.querySelector('.fundDetail-tit')?.textContent?.split('(')[0]?.trim() || document.querySelector('h1')?.textContent?.trim() || '--',
-        price: parseFloat(document.querySelector('.dataNums .dataNums-head .dataNums-tit')?.textContent) || parseFloat(document.querySelector('[data-zdf]')?.textContent) || 0,
-        changePercent: parseFloat(document.querySelector('.dataNums .dataNums-head span:last-child')?.textContent?.replace('%','')) || 0,
-        nav: parseFloat(document.querySelector('.fundInfoItem:has(.title:contains("单位净值")) .value')?.textContent) || 0,
+        name: (document.querySelector('.fundDetail-tit')?.textContent || document.querySelector('h1')?.textContent || '--').split('(')[0].trim(),
+        price: (() => {
+          const el = document.querySelector('.dataNums .dataNums-head .dataNums-tit') || document.querySelector('.fundpz');
+          return parseFloat(el?.textContent) || 0;
+        })(),
+        changePercent: (() => {
+          const el = document.querySelector('.dataNums .dataNums-head span:last-child') || document.querySelector('.fundpz-zd');
+          const t = el?.textContent?.replace(/%/g,'').trim() || '0';
+          return parseFloat(t) || 0;
+        })(),
+        nav: (() => {
+          const rows = document.querySelectorAll('.fundInfoItem, .infoItem');
+          for (const r of rows) {
+            if (r.textContent?.includes('单位净值')) {
+              const v = r.querySelector('.value, span:last-child');
+              return parseFloat(v?.textContent) || 0;
+            }
+          }
+          return 0;
+        })(),
         discount: 0,
-        size: parseFloat(document.querySelector('.fundInfoItem:has(.title:contains("基金规模")) .value')?.textContent) || 0,
-        holdings: []
+        size: (() => {
+          const rows = document.querySelectorAll('.fundInfoItem, .infoItem');
+          for (const r of rows) {
+            if (r.textContent?.includes('基金规模') || r.textContent?.includes('资产规模')) {
+              const v = r.querySelector('.value, span:last-child');
+              const t = (v?.textContent || '0').replace(/[^0-9.]/g, '');
+              return parseFloat(t) || 0;
+            }
+          }
+          return 0;
+        })(),
+        holdings: (() => {
+          const rows = document.querySelectorAll('.fundHoldings tr, .positionTable tr');
+          const result = [];
+          for (const r of rows) {
+            const cells = r.querySelectorAll('td');
+            if (cells.length >= 3) {
+              const stockCode = cells[0]?.textContent?.trim() || '';
+              const stockName = cells[1]?.textContent?.trim() || '';
+              const ratio = parseFloat((cells[2]?.textContent || '0').replace(/%/g,'')) || 0;
+              if (stockCode && /^\\d{6}$/.test(stockCode)) {
+                result.push({ stockCode, stockName, ratio });
+              }
+            }
+            if (result.length >= 10) break;
+          }
+          return result;
+        })()
       })
     `;
     const raw = browserEval(jsCode);
@@ -202,36 +266,39 @@ export class EastMoneyProvider implements MarketDataProvider {
   // ── 个股详情 ──────────────────────────────────
 
   async getStockInfo(code: string): Promise<StockInfo> {
-    const url = `${this.BASE}/concept/sh/${code}.html`;
+    const market = code.startsWith('6') ? 'sh' : 'sz';
+    const url = `${this.BASE}/concept/${market}/${code}.html`;
     browserOpen(url);
 
     const jsCode = `
       JSON.stringify({
         code: '${code}',
-        name: document.querySelector('.qm-header .name')?.textContent?.trim() || document.querySelector('h1')?.textContent?.trim() || '--',
+        name: (document.querySelector('.qm-header .name')?.textContent || document.querySelector('h1')?.textContent || '--').trim(),
         quote: {
           code: '${code}',
-          name: document.querySelector('.qm-header .name')?.textContent?.trim() || '--',
-          price: parseFloat(document.querySelector('.price')?.textContent) || 0,
-          changePercent: parseFloat(document.querySelector('.chg')?.textContent?.replace('%','')) || 0,
-          changeAmount: 0,
-          volume: 0,
-          amount: 0,
-          volumeRatio: 0,
-          turnover: 0,
-          pe: 0,
-          pb: 0,
-          roe: 0,
-          marketCap: 0,
-          market: 'sh',
-          sector: '',
-          isETF: false
+          name: (document.querySelector('.qm-header .name')?.textContent || '--').trim(),
+          price: parseFloat(document.querySelector('.price')?.textContent || document.querySelector('.current')?.textContent || '0'),
+          changePercent: (() => {
+            const t = (document.querySelector('.chg')?.textContent || document.querySelector('.change')?.textContent || '0').replace(/%/g,'');
+            return parseFloat(t) || 0;
+          })(),
+          changeAmount: 0, volume: 0, amount: 0, volumeRatio: 0, turnover: 0,
+          pe: (() => {
+            const rows = document.querySelectorAll('.keyInfo tr, .info tr, .data-row');
+            for (const r of rows) {
+              if (r.textContent?.includes('市盈率') || r.textContent?.includes('PE')) {
+                const v = r.querySelector('td:last-child, td:nth-child(2), span:last-child');
+                return parseFloat(v?.textContent?.replace(/[^0-9.-]/g,'')) || 0;
+              }
+            }
+            return 0;
+          })(),
+          pb: 0, roe: 0, marketCap: 0,
+          market: '${market}',
+          sector: '', isETF: false
         },
         fundFlow: { code: '${code}', name: '--', date: '', mainNetInflow: 0, superLargeNetInflow: 0, largeNetInflow: 0, middleNetInflow: 0, smallNetInflow: 0 },
-        totalShares: 0,
-        circulatingShares: 0,
-        eps: 0,
-        bvps: 0
+        totalShares: 0, circulatingShares: 0, eps: 0, bvps: 0
       })
     `;
     const raw = browserEval(jsCode);
