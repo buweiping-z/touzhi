@@ -141,15 +141,17 @@ async function loadAll() {
     if ((d.actions || []).length === 0) {
       tbody.innerHTML = '<tr><td colspan="5" class="empty">暂无数据。请先运行同步: 点击下方"同步行情"按钮</td></tr>';
     } else {
-      tbody.innerHTML = d.actions.map(a => `
+      tbody.innerHTML = d.actions.map((a, i) => {
+            const p = d.portfolio?.[i];
+            return `
         <tr>
           <td><strong>${a.name}</strong> <span style="color:var(--muted)">${a.symbol}</span></td>
           <td>ETF</td>
-          <td>--</td>
+          <td>${a.reason || '--'}</td>
           <td><span class="badge ${a.action}">${a.action==='buy'?'买入':a.action==='hold'?'持有':a.action==='sell'?'卖出':'观望'}</span></td>
           <td>${(a.targetWeight * 100).toFixed(0)}%</td>
-        </tr>
-      `).join('');
+        </tr>`;
+      }).join('');
     }
 
     // Sector
