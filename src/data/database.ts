@@ -43,6 +43,24 @@ export function initDB(): void {
       UNIQUE(secid, date)
     );
 
+    CREATE TABLE IF NOT EXISTS sync_logs (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      sync_id     TEXT NOT NULL,
+      started_at  TEXT NOT NULL,
+      ended_at    TEXT,
+      secid       TEXT NOT NULL,
+      batch       INTEGER NOT NULL,
+      slot        INTEGER NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'pending'
+                  CHECK(status IN ('pending','success','timeout','empty_response',
+                                   'parse_error','network_error','unknown')),
+      duration_ms INTEGER DEFAULT 0,
+      kline_count INTEGER DEFAULT 0,
+      error_msg   TEXT DEFAULT '',
+      error_type  TEXT DEFAULT '',
+      created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    );
+
     CREATE TABLE IF NOT EXISTS recommendations (
       id        INTEGER PRIMARY KEY AUTOINCREMENT,
       date      TEXT NOT NULL,
