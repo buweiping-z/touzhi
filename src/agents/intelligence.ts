@@ -24,47 +24,43 @@ function evalInBrowser(js: string): string {
   }
 }
 
-/** 从东方财富抓取最新财经快讯 */
+/** 从新浪财经抓取最新快讯 */
 async function scrapeNews(): Promise<NewsItem[]> {
   const items: NewsItem[] = [];
+  const seen = new Set<string>();
+
+  // 新浪财经首页（静态 HTML，可靠）
   try {
-    // 东方财富快讯页面
-    openBrowser('https://kuaixun.eastmoney.com/');
+    openBrowser('https://finance.sina.com.cn/');
     const raw = evalInBrowser(`
       JSON.stringify(
-        Array.from(document.querySelectorAll('.news-item, .item, .list-item li, .kuaixun-item'))
-          .slice(0, 10)
-          .map(el => {
-            const title = (el.querySelector('.title, .news-title, a, h3, h4')?.textContent || el.textContent || '').trim().substring(0, 100);
-            const time = (el.querySelector('.time, .date, span')?.textContent || '').trim();
-            return { title, source: '东方财富快讯', time: time || new Date().toLocaleTimeString() };
+        Array.from(document.querySelectorAll('a'))
+          .filter(a => {
+            const t = (a.textContent || '').trim();
+            return t.length > 10 && t.length < 100
+              && !a.href.includes('javascript')
+              && !a.href.includes('download')
+              && !a.href.includes('app.')
+              && !t.includes('查看全部')
+              && !t.includes('金叉股');
           })
-          .filter(x => x.title.length > 5)
+          .slice(0, 12)
+          .map(a => ({
+            title: (a.textContent || '').trim().substring(0, 100),
+            source: '新浪财经',
+            time: ''
+          }))
+          .filter(x => x.title.length > 8)
       )
     `);
     const parsed = JSON.parse(raw || '[]');
-    items.push(...parsed);
+    for (const item of parsed) {
+      if (!seen.has(item.title)) {
+        seen.add(item.title);
+        items.push(item);
+      }
+    }
   } catch { /* news is optional */ }
-
-  // Fallback: Sina finance
-  if (items.length === 0) {
-    try {
-      openBrowser('https://finance.sina.com.cn/stock/');
-      const raw = evalInBrowser(`
-        JSON.stringify(
-          Array.from(document.querySelectorAll('.news-list li a, .m-p1 a, .feed-card-item h2 a'))
-            .slice(0, 8)
-            .map(a => {
-              const title = (a.textContent || '').trim().substring(0, 100);
-              return { title, source: '新浪财经', time: '' };
-            })
-            .filter(x => x.title.length > 5)
-        )
-      `);
-      const parsed = JSON.parse(raw || '[]');
-      items.push(...parsed);
-    } catch { /* news is optional */ }
-  }
 
   return items;
 }
