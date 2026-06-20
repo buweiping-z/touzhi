@@ -68,7 +68,10 @@ import('child_process').then(({ exec }) => {
     });
   };
   warm('touzhi-news', 'https://finance.sina.com.cn/');
-  warm('touzhi-history', 'https://push2his.eastmoney.com/');
+  // Pre-warm the 4 history provider sessions (used by HistoryProvider via fetchOne)
+  for (let i = 0; i < 4; i++) {
+    warm(`touzhi-h-${i}`, 'https://push2his.eastmoney.com/');
+  }
 });
 
 registerCronJobs(daily, weekly);
