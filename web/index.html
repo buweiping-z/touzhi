@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>投智 · 投资仪表盘</title>
+<style>
+  :root { --bg:#0f1117; --card:#1a1d27; --border:#2a2d3a; --text:#e1e4ed; --muted:#7b8191;
+          --red:#f54966; --green:#22c55e; --blue:#3b82f6; --yellow:#f59e0b; --purple:#a855f7; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,'Microsoft YaHei',sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  .app { max-width:1100px; margin:0 auto; padding:24px; }
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid var(--border); }
+  header h1 { font-size:24px; display:flex; align-items:center; gap:8px; }
+  .status { display:flex; gap:12px; align-items:center; }
+  .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .dot.online { background:var(--green); }
+  .dot.offline { background:var(--red); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px; }
+  .card.full { grid-column:1/-1; }
+  .card h2 { font-size:16px; margin-bottom:12px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { padding:10px 8px; text-align:left; border-bottom:1px solid var(--border); font-size:14px; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .badge { padding:2px 8px; border-radius:12px; font-size:12px; font-weight:600; }
+  .badge.buy { background:rgba(34,197,94,0.15); color:var(--green); }
+  .badge.hold { background:rgba(245,158,11,0.15); color:var(--yellow); }
+  .badge.sell { background:rgba(245,73,102,0.15); color:var(--red); }
+  .badge.watch { background:rgba(123,129,145,0.15); color:var(--muted); }
+  .metric { font-size:28px; font-weight:700; }
+  .metric-label { font-size:12px; color:var(--muted); }
+  .risk-low { color:var(--green); }
+  .risk-medium { color:var(--yellow); }
+  .risk-high { color:var(--red); }
+  .actions { display:flex; gap:8px; margin-top:16px; }
+  button { padding:8px 16px; border:none; border-radius:6px; font-size:13px; cursor:pointer; font-weight:500; transition:opacity .2s; }
+  button:hover { opacity:0.85; }
+  .btn-primary { background:var(--blue); color:#fff; }
+  .btn-secondary { background:var(--border); color:var(--text); }
+  .btn-danger { background:var(--red); color:#fff; }
+  .loading { text-align:center; padding:40px; color:var(--muted); }
+  .empty { text-align:center; padding:32px; color:var(--muted); font-size:14px; }
+  .error { color:var(--red); font-size:13px; }
+  .half { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media(max-width:768px){ .grid{grid-template-columns:1fr;} .half{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>📈 投智 · A股投资仪表盘</h1>
+    <div class="status">
+      <span id="statusText">连接中...</span>
+      <span class="dot" id="statusDot"></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- 概览 -->
+    <div class="card">
+      <h2>📊 今日概览</h2>
+      <div class="half">
+        <div>
+          <div class="metric" id="riskLevel">--</div>
+          <div class="metric-label">风险等级</div>
+        </div>
+        <div>
+          <div class="metric" id="cashRatio">--</div>
+          <div class="metric-label">建议现金比例</div>
+        </div>
+        <div>
+          <div class="metric" id="pickCount">--</div>
+          <div class="metric-label">推荐标的</div>
+        </div>
+        <div>
+          <div class="metric" id="reportDate">--</div>
+          <div class="metric-label">报告日期</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn-primary" onclick="loadAll()">🔄 刷新数据</button>
+        <button class="btn-secondary" onclick="syncData()">⬇ 同步行情</button>
+        <button class="btn-danger" onclick="triggerEvolution()">🧬 运行进化</button>
+      </div>
+      <div id="actionMsg" style="margin-top:8px;font-size:12px;"></div>
+    </div>
+
+    <!-- 组合 -->
+    <div class="card">
+      <h2>🎯 推荐组合</h2>
+      <div id="portfolioTable">
+        <table>
+          <thead><tr><th>标的</th><th>类型</th><th>评分</th><th>建议</th><th>仓位</th></tr></thead>
+          <tbody id="portfolioBody"><tr><td colspan="5" class="empty">点击刷新加载数据</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 板块 -->
+    <div class="card full">
+      <h2>🏭 行业板块</h2>
+      <div id="sectorContent" class="empty">点击刷新加载数据</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:37999';
+
+async function checkHealth() {
+  try {
+    const r = await fetch(API + '/health');
+    if (r.ok) {
+      document.getElementById('statusText').textContent = '在线';
+      document.getElementById('statusDot').className = 'dot online';
+      return true;
+    }
+  } catch(e) {}
+  document.getElementById('statusText').textContent = '离线';
+  document.getElementById('statusDot').className = 'dot offline';
+  return false;
+}
+
+async function loadAll() {
+  if (!await checkHealth()) return;
+  try {
+    const r = await fetch(API + '/pipeline/run', { method: 'POST' });
+    const d = await r.json();
+
+    // Overview
+    const riskEl = document.getElementById('riskLevel');
+    riskEl.textContent = d.riskLevel === 'high' ? '🔴 高' : d.riskLevel === 'medium' ? '🟡 中' : '🟢 低';
+    riskEl.className = 'metric risk-' + d.riskLevel;
+    document.getElementById('cashRatio').textContent = (d.cashRatio * 100).toFixed(0) + '%';
+    document.getElementById('pickCount').textContent = (d.actions || []).length;
+    document.getElementById('reportDate').textContent = d.date;
+
+    // Portfolio
+    const tbody = document.getElementById('portfolioBody');
+    if ((d.actions || []).length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty">暂无数据。请先运行同步: 点击下方"同步行情"按钮</td></tr>';
+    } else {
+      tbody.innerHTML = d.actions.map(a => `
+        <tr>
+          <td><strong>${a.name}</strong> <span style="color:var(--muted)">${a.symbol}</span></td>
+          <td>ETF</td>
+          <td>--</td>
+          <td><span class="badge ${a.action}">${a.action==='buy'?'买入':a.action==='hold'?'持有':a.action==='sell'?'卖出':'观望'}</span></td>
+          <td>${(a.targetWeight * 100).toFixed(0)}%</td>
+        </tr>
+      `).join('');
+    }
+
+    // Sector
+    if ((d.actions || []).length > 0) {
+      document.getElementById('sectorContent').innerHTML = `
+        <table>
+          <thead><tr><th>标的</th><th>方向</th><th>仓位</th><th>理由</th></tr></thead>
+          <tbody>${d.actions.map(a => `
+            <tr>
+              <td><strong>${a.name}</strong></td>
+              <td><span class="badge ${a.action}">${a.action==='buy'?'🟢买入':a.action==='hold'?'🟡持有':a.action==='sell'?'🔴卖出':'⚪观望'}</span></td>
+              <td>${(a.targetWeight * 100).toFixed(0)}%</td>
+              <td style="color:var(--muted)">${a.reason}</td>
+            </tr>
+          `).join('')}</tbody>
+        </table>`;
+    }
+
+  } catch(e) {
+    document.getElementById('portfolioBody').innerHTML = `<tr><td colspan="5" class="error">加载失败: ${e.message}</td></tr>`;
+  }
+}
+
+async function syncData() {
+  const el = document.getElementById('actionMsg');
+  el.textContent = '⏳ 正在同步行情数据...';
+  el.style.color = 'var(--muted)';
+  try {
+    const r = await fetch(API + '/sync/run', { method: 'POST' });
+    const d = await r.json();
+    el.textContent = `✅ 同步完成，新增 ${d.synced} 条日线数据`;
+    el.style.color = 'var(--green)';
+    setTimeout(loadAll, 500);
+  } catch(e) {
+    el.textContent = '❌ 同步失败: ' + e.message;
+    el.style.color = 'var(--red)';
+  }
+}
+
+async function triggerEvolution() {
+  if (!confirm('进化分析需要 1-2 分钟，确定运行？')) return;
+  const el = document.getElementById('actionMsg');
+  el.textContent = '⏳ 正在运行进化分析...';
+  el.style.color = 'var(--muted)';
+  try {
+    const r = await fetch(API + '/evolution/run', { method: 'POST' });
+    const d = await r.json();
+    el.textContent = `✅ 进化完成! 发现 ${d.discovered} 个形态, 入库 ${d.promoted} 个新规则`;
+    el.style.color = 'var(--green)';
+  } catch(e) {
+    el.textContent = '❌ 进化失败: ' + e.message;
+    el.style.color = 'var(--red)';
+  }
+}
+
+// Startup
+checkHealth().then(ok => { if (ok) loadAll(); });
+// Auto-refresh every 5 minutes
+setInterval(() => checkHealth().then(ok => { if (ok) loadAll(); }), 300000);
+</script>
+</body>
+</html>
