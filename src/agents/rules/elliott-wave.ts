@@ -3,14 +3,15 @@ import type { KLine } from '../../models/types.js';
 
 /** Detect potential swing points (local highs and lows) */
 export function findSwings(klines: KLine[], windowSize = 5): { highs: number[]; lows: number[] } {
-  const closes = klines.map(k => k.close);
+  const highPrices = klines.map(k => k.high);
+  const lowPrices = klines.map(k => k.low);
   const highs: number[] = [];
   const lows: number[] = [];
-  for (let i = windowSize; i < closes.length - windowSize; i++) {
-    const slice = closes.slice(i - windowSize, i + windowSize + 1);
-    const mid = closes[i];
-    if (mid === Math.max(...slice)) highs.push(i);
-    if (mid === Math.min(...slice)) lows.push(i);
+  for (let i = windowSize; i < klines.length - windowSize; i++) {
+    const highSlice = highPrices.slice(i - windowSize, i + windowSize + 1);
+    const lowSlice = lowPrices.slice(i - windowSize, i + windowSize + 1);
+    if (highPrices[i] === Math.max(...highSlice)) highs.push(i);
+    if (lowPrices[i] === Math.min(...lowSlice)) lows.push(i);
   }
   return { highs, lows };
 }
