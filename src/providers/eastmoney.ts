@@ -113,7 +113,7 @@ export class EastMoneyProvider implements MarketDataProvider {
     // Open sector detail page and scrape component stocks
     const url = `${this.BASE}/center/gridlist.html#industry_board_detail_${target.code}`;
     // Fallback: use the board list page which has a component stock table
-    const detailUrl = `${this.BASE}/center/board/detail.html?code=${target.code}`;
+    const detailUrl = `${this.BASE}/center/board/detail.html?code=${encodeURIComponent(target.code)}`;
     browserOpen(detailUrl);
     waitForTable(10000);
 
@@ -200,12 +200,12 @@ export class EastMoneyProvider implements MarketDataProvider {
   // ── ETF 详情 ──────────────────────────────────
 
   async getETFInfo(code: string): Promise<ETFInfo> {
-    const url = `https://fund.eastmoney.com/${code}.html`;
+    const url = `https://fund.eastmoney.com/${encodeURIComponent(code)}.html`;
     browserOpen(url);
 
     const jsCode = `
       JSON.stringify({
-        code: '${code}',
+        code: ${JSON.stringify(code)},
         name: (document.querySelector('.fundDetail-tit')?.textContent || document.querySelector('h1')?.textContent || '--').split('(')[0].trim(),
         price: (() => {
           const el = document.querySelector('.dataNums .dataNums-head .dataNums-tit') || document.querySelector('.fundpz');
@@ -267,15 +267,15 @@ export class EastMoneyProvider implements MarketDataProvider {
 
   async getStockInfo(code: string): Promise<StockInfo> {
     const market = code.startsWith('6') ? 'sh' : 'sz';
-    const url = `${this.BASE}/concept/${market}/${code}.html`;
+    const url = `${this.BASE}/concept/${encodeURIComponent(market)}/${encodeURIComponent(code)}.html`;
     browserOpen(url);
 
     const jsCode = `
       JSON.stringify({
-        code: '${code}',
+        code: ${JSON.stringify(code)},
         name: (document.querySelector('.qm-header .name')?.textContent || document.querySelector('h1')?.textContent || '--').trim(),
         quote: {
-          code: '${code}',
+          code: ${JSON.stringify(code)},
           name: (document.querySelector('.qm-header .name')?.textContent || '--').trim(),
           price: parseFloat(document.querySelector('.price')?.textContent || document.querySelector('.current')?.textContent || '0'),
           changePercent: (() => {
@@ -294,10 +294,10 @@ export class EastMoneyProvider implements MarketDataProvider {
             return 0;
           })(),
           pb: 0, roe: 0, marketCap: 0,
-          market: '${market}',
+          market: ${JSON.stringify(market)},
           sector: '', isETF: false
         },
-        fundFlow: { code: '${code}', name: '--', date: '', mainNetInflow: 0, superLargeNetInflow: 0, largeNetInflow: 0, middleNetInflow: 0, smallNetInflow: 0 },
+        fundFlow: { code: ${JSON.stringify(code)}, name: '--', date: '', mainNetInflow: 0, superLargeNetInflow: 0, largeNetInflow: 0, middleNetInflow: 0, smallNetInflow: 0 },
         totalShares: 0, circulatingShares: 0, eps: 0, bvps: 0
       })
     `;
