@@ -11,13 +11,18 @@ const TRACKED_SECIDS = [
 ];
 
 export async function syncDailyData(): Promise<number> {
-  const provider = new HistoryProvider();
-  const existing = new Set(getAllSecids());
-  const toSync = [...new Set([...TRACKED_SECIDS, ...existing])];
-  const results = await provider.fetchBatch(toSync, 90);
-  let total = 0;
-  for (const [secid, klines] of results) {
-    if (klines.length > 0) total += insertDailyKLines(secid, klines);
+  try {
+    const provider = new HistoryProvider();
+    const existing = new Set(getAllSecids());
+    const toSync = [...new Set([...TRACKED_SECIDS, ...existing])];
+    const results = await provider.fetchBatch(toSync, 90);
+    let total = 0;
+    for (const [secid, klines] of results) {
+      if (klines.length > 0) total += insertDailyKLines(secid, klines);
+    }
+    return total;
+  } catch (err: any) {
+    console.error('[sync] syncDailyData failed:', err?.message || err);
+    return 0;
   }
-  return total;
 }
